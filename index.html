@@ -1,152 +1,39 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <meta name="description" content="@areyouanxious on discord">
-<link rel="canonical" href="http://LilUziVert.lol/">
-<meta property="og:locale" content="en_US">
-<meta property="og:type" content="website">
-<meta property="og:title" content="LilUziVert.lol">
-<meta property="og:description" content="@areyouanxious on discord">
-<meta property="og:url" content="https://LilUziVert.lol/">
-<meta property="og:site_name" content="LilUziVert.lol">
-<meta property="og:image" content="metacard.png">
-<meta property="og:image:width" content="512">
-<meta property="og:image:height" content="512">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:description" content="@areyouanxious on discord">
-<meta name="twitter:title" content="LilUziVert.lol">
-<meta name="twitter:image" content="metacard.png">
-    
-    
+    <meta id="metaDescription" name="description" content="">
+    <meta id="themeColor" name="theme-color" content="">
+    <link id="canonicalLink" rel="canonical" href="">
+    <meta id="ogLocale" property="og:locale" content="">
+    <meta id="ogType" property="og:type" content="">
+    <meta id="ogTitle" property="og:title" content="">
+    <meta id="ogDescription" property="og:description" content="">
+    <meta id="ogUrl" property="og:url" content="">
+    <meta id="ogSiteName" property="og:site_name" content="">
+    <meta id="ogImage" property="og:image" content="">
+    <meta id="ogImageWidth" property="og:image:width" content="">
+    <meta id="ogImageHeight" property="og:image:height" content="">
+    <meta id="twitterCard" name="twitter:card" content="">
+    <meta id="twitterDescription" name="twitter:description" content="">
+    <meta id="twitterTitle" name="twitter:title" content="">
+    <meta id="twitterImage" name="twitter:image" content="">
+
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LilUziVert.lol | @areyouanxious</title>
+    <title>Anxious - Profile Banner</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <link href="https://fonts.googleapis.com/css?family=Aldrich" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" type="text/css" href="https://online-fonts.com/sites/default/files/2021-09/burbankbigcondensed_bold.otf">
-    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/gh/vaakash/socializer@f794acd/css/socializer.min.css">
-<link rel="stylesheet" href="https://use.fontawesome.com/releases/v6.7.2/css/all.css">
+    <link rel="stylesheet" href="https://use.fontawesome.com/releases/v6.7.2/css/all.css">
 
-<style>
-/* --- FADE-IN OVERLAY STYLES --- */
-#initialOverlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-color: black;
-    opacity: 1;
-    z-index: 10000;
-    transition: opacity 2s ease-out; /* The fade-out transition */
-    cursor: pointer;
-}
+</head>
 
-#initialOverlay.fade-out {
-    opacity: 0;
-    pointer-events: none; 
-}
-
-/* Custom font and animation for "Click to Continue" */
-#initialOverlay p {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    color: white;
-    font-size: 20px;
-    /* Using your title class for the custom font */
-    font-family: var(--title-font, 'Aldrich', sans-serif); 
-    text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
-    animation: pulse 1.5s infinite alternate;
-}
-
-@keyframes pulse {
-    from { opacity: 0.7; }
-    to { opacity: 1; }
-}
-
-/* --- HIDING THE AUDIO ELEMENT (AS REQUESTED) --- */
-audio {
-    display: none;
-}
-
-/* --- CUSTOM AUDIO CONTROLLER STYLES --- */
-#audioController {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    z-index: 5000;
-    background: rgba(0, 0, 0, 0.7);
-    padding: 10px;
-    border-radius: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: 250px;
-    color: white;
-    font-family: sans-serif;
-    opacity: 0; /* Starts hidden */
-    transition: opacity 0.5s;
-}
-#audioController.visible {
-    opacity: 1;
-}
-
-#controllerButtons {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-}
-
-.controller-btn {
-    background: none;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    color: white;
-    padding: 8px;
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 16px;
-    line-height: 0;
-    transition: background 0.2s;
-}
-
-.controller-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
-}
-
-/* Slider styling (basic) */
-input[type="range"] {
-    -webkit-appearance: none;
-    width: 100%;
-    height: 5px;
-    background: #555;
-    border-radius: 5px;
-    cursor: pointer;
-}
-
-input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 15px;
-    height: 15px;
-    border-radius: 50%;
-    background: white;
-    cursor: pointer;
-}
-
-#volumeContainer {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-</style>
-
-</head>    
 <body>
     <div id="initialOverlay">
-        <p class="titlefr">@areyouanxious</p>
+        <p id="overlayText" class="titlefr">@areyouanxious</p>
     </div>
 
     <div class="background-video-container">
@@ -156,131 +43,231 @@ input[type="range"]::-webkit-slider-thumb {
     </div>
 
     <div class="content">
-        <a href="https://discord.com/users/189658413955809280" target="_blank" rel="noopener noreferrer">    
-            <img id="logo" class="gifinthemiddle" src="https://i.pinimg.com/originals/71/53/eb/7153ebb8797da29134bb6a52689618a0.gif" alt="hello &#9829;">
+        <a id="logoLink" href="https://discord.com/users/189658413955809280" target="_blank" rel="noopener noreferrer">
+            <img id="logo" class="gifinthemiddle" src="https://i.pinimg.com/originals/71/53/eb/7153ebb8797da29134bb6a52689618a0.gif" alt="hello ♥">
         </a>
-        <p class="titlefr">LilUziVert.lol</p>
-        <hr style="color: white; opacity: 80%;">
-        <div class="socializer" data-features="64px,circle,float,bg-none,sw-icon-1,pad" data-meta-link="" data-meta-title="" data-sites="discord,tiktok,telegram,snapchat" data-meta-discord="https://discord.com/users/189658413955809280" data-meta-tiktok="https://tiktok.com/@loserant" data-meta-telegram="https://t.me/bmwauctionhouse" data-meta-snapchat="https://snapchat.com/add/loserant"></div>
-    
-            <script src="https://cdn.jsdelivr.net/gh/vaakash/socializer@f794acd/js/socializer.min.js"></script>
-<script>
-(function(){
-    socializer( '.socializer' );
-}());
-</script>
+        <p id="siteHeading" class="titlefr">SendSoapyTit.Pics</p>
+        <hr class="site-divider">
+        <nav class="social-links" aria-label="Social links">
+            <a data-social-site="discord" href="https://discord.com/users/189658413955809280" aria-label="Discord" target="_blank" rel="noopener noreferrer">
+                <i class="fa-brands fa-discord" aria-hidden="true"></i>
+                <span>Discord</span>
+            </a>
+            <a data-social-site="tiktok" href="https://tiktok.com/@rasberrys" aria-label="TikTok" target="_blank" rel="noopener noreferrer">
+                <i class="fa-brands fa-tiktok" aria-hidden="true"></i>
+                <span>TikTok</span>
+            </a>
+            <a data-social-site="telegram" href="https://t.me/weednabber" aria-label="Telegram" target="_blank" rel="noopener noreferrer">
+                <i class="fa-brands fa-telegram" aria-hidden="true"></i>
+                <span>Telegram</span>
+            </a>
+            <a data-social-site="snapchat" href="https://snapchat.com/add/unholy" aria-label="Snapchat" target="_blank" rel="noopener noreferrer" hidden>
+                <i class="fa-brands fa-snapchat" aria-hidden="true"></i>
+                <span>Snapchat</span>
+            </a>
+        </nav>
     </div>
 
-<audio id="bgm" loop preload="auto" muted> 
-  <source src="lemonglow.mp3" type="audio/mpeg">
+    <audio id="bgm" loop preload="auto" muted> 
+  <source src="background.mp3" type="audio/mpeg">
 </audio>
 
 
-<div id="audioController">
-    <div id="progressContainer">
-        <input type="range" id="seekSlider" value="0" min="0" max="100">
-    </div>
-    <div id="controllerButtons">
-        <button id="playPauseBtn" class="controller-btn"><i class="fas fa-play"></i></button>
-        <button id="muteBtn" class="controller-btn"><i class="fas fa-volume-up"></i></button>
-        <div id="volumeContainer">
-            <i class="fas fa-volume-down"></i>
-            <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.75">
+    <div id="audioController">
+        <div id="progressContainer">
+            <input type="range" id="seekSlider" value="0" min="0" max="100">
+        </div>
+        <div id="controllerButtons">
+            <button id="playPauseBtn" class="controller-btn"><i class="fas fa-play"></i></button>
+            <button id="muteBtn" class="controller-btn"><i class="fas fa-volume-up"></i></button>
+            <div id="volumeContainer">
+                <i class="fas fa-volume-down"></i>
+                <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.75">
+            </div>
         </div>
     </div>
-</div>
 
 
-<script>
-const audio = document.getElementById("bgm");
-const bgVideo = document.getElementById("bgVideo");
-const initialOverlay = document.getElementById("initialOverlay");
-const audioController = document.getElementById("audioController");
+    <script>
+        const configReady = new Promise((resolve, reject) => {
+            const configScript = document.createElement("script");
+            configScript.src = `config.js?v=${Date.now()}`;
+            configScript.addEventListener("load", resolve, { once: true });
+            configScript.addEventListener("error", () => {
+                reject(new Error("Failed to load config.js"));
+            }, { once: true });
+            document.head.appendChild(configScript);
+        });
 
-// Controller elements
-const playPauseBtn = document.getElementById("playPauseBtn");
-const muteBtn = document.getElementById("muteBtn");
-const volumeSlider = document.getElementById("volumeSlider");
-const seekSlider = document.getElementById("seekSlider");
+        const audio = document.getElementById("bgm");
+        const bgVideo = document.getElementById("bgVideo");
+        const initialOverlay = document.getElementById("initialOverlay");
+        const audioController = document.getElementById("audioController");
 
-// --- INITIAL SETUP ---
-// Set initial volume to 0.75 (75%)
-audio.volume = 0.75;
+        // Controller elements
+        const playPauseBtn = document.getElementById("playPauseBtn");
+        const muteBtn = document.getElementById("muteBtn");
+        const volumeSlider = document.getElementById("volumeSlider");
+        const seekSlider = document.getElementById("seekSlider");
+
+        async function loadConfig() {
+            await configReady;
+            const config = window.siteConfig;
+            if (!config) {
+                throw new Error("config.js did not define window.siteConfig");
+            }
+
+            const setContent = (id, value) => {
+                document.getElementById(id).setAttribute("content", value);
+            };
+
+            document.title = config.pageTitle;
+            document.getElementById("overlayText").textContent = config.text.overlay;
+            document.getElementById("siteHeading").textContent = config.text.heading;
+
+            const logoLink = document.getElementById("logoLink");
+            logoLink.href = config.links.logo;
+            const logo = document.getElementById("logo");
+            logo.src = config.images.logo;
+            logo.alt = config.text.logoAlt;
+
+            const meta = config.metadata;
+            setContent("themeColor", meta.embedColor);
+            document.getElementById("canonicalLink").href = meta.canonicalUrl;
+            setContent("metaDescription", meta.description);
+            setContent("ogLocale", meta.openGraph.locale);
+            setContent("ogType", meta.openGraph.type);
+            setContent("ogTitle", meta.openGraph.title);
+            setContent("ogDescription", meta.openGraph.description);
+            setContent("ogUrl", meta.openGraph.url);
+            setContent("ogSiteName", meta.openGraph.siteName);
+            setContent("ogImage", meta.openGraph.image);
+            setContent("ogImageWidth", meta.openGraph.imageWidth);
+            setContent("ogImageHeight", meta.openGraph.imageHeight);
+            setContent("twitterCard", meta.twitter.card);
+            setContent("twitterDescription", meta.twitter.description);
+            setContent("twitterTitle", meta.twitter.title);
+            setContent("twitterImage", meta.twitter.image);
+
+            document.getElementById("playPauseBtn").setAttribute("aria-label", config.text.play);
+            document.getElementById("muteBtn").setAttribute("aria-label", config.text.mute);
+
+            for (const element of document.querySelectorAll("[data-social-site]")) {
+                const link = config.links.social[element.dataset.socialSite];
+                if (link) {
+                    element.href = link.url;
+                    element.hidden = link.enabled !== true;
+                }
+            }
+        }
+
+        loadConfig().catch(error => {
+            console.error("Failed to load site configuration:", error);
+        });
+
+        // --- INITIAL SETUP ---
+        // Set initial volume to 0.75 (75%)
+        audio.volume = 0.75;
+
+        function startMedia() {
+            bgVideo.play().catch(error => {
+                console.error("Background video playback failed:", error);
+            });
+
+            audio.muted = false;
+            audio.play().then(() => {
+                playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            }).catch(error => {
+                if (error.name === "NotAllowedError") {
+                    console.info("Audio autoplay was blocked; use the play button to start audio.");
+                } else {
+                    console.error("Audio playback failed:", error);
+                }
+            });
+
+            audioController.classList.add('visible');
+        }
+
+        // --- 1. INITIAL CLICK HANDLER (FADE-IN AND START MEDIA) ---
+        initialOverlay.addEventListener("click", () => {
+            clearTimeout(overlayTimeout);
+
+            startMedia();
+
+            initialOverlay.classList.add('fade-out');
+
+            setTimeout(() => {
+                initialOverlay.remove();
+            }, 2000);
+
+        }, {
+            once: true
+        });
+
+        const overlayTimeout = setTimeout(() => {
+            startMedia();
+            initialOverlay.classList.add('fade-out');
+            setTimeout(() => {
+                initialOverlay.remove();
+            }, 2000);
+        }, 5000);
 
 
-// --- 1. INITIAL CLICK HANDLER (FADE-IN AND START MEDIA) ---
-initialOverlay.addEventListener("click", () => {
-    // A. Start Media
-    bgVideo.play();
-    audio.muted = false;
-    audio.play();
+        // --- 2. AUDIO CONTROLLER LOGIC ---
 
-    // B. Visual Effects
-    initialOverlay.classList.add('fade-out');
-    audioController.classList.add('visible'); // Show the controller
+        // Play/Pause Toggle
+        playPauseBtn.addEventListener('click', () => {
+            if (audio.paused) {
+                audio.play().then(() => {
+                    playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+                }).catch(error => {
+                    console.error("Audio playback failed:", error);
+                });
+            } else {
+                audio.pause();
+                playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+            }
+        });
 
-    // C. Remove overlay after fade-out
-    setTimeout(() => {
-        initialOverlay.remove();
-    }, 2000); 
+        // Mute/Unmute Toggle
+        muteBtn.addEventListener('click', () => {
+            audio.muted = !audio.muted;
+            if (audio.muted) {
+                muteBtn.innerHTML = '<i class="fas fa-volume-off"></i>';
+            } else {
+                muteBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
+            }
+        });
 
-}, { once: true });
+        // Volume Control
+        volumeSlider.addEventListener('input', () => {
+            audio.volume = volumeSlider.value;
+            // Unmute if volume is adjusted
+            if (audio.muted && audio.volume > 0) {
+                audio.muted = false;
+                muteBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
+            }
+        });
 
+        // Track Seeker Update (while playing)
+        audio.addEventListener('timeupdate', () => {
+            const value = (audio.currentTime / audio.duration) * 100;
+            if (!isNaN(value)) {
+                seekSlider.value = value;
+            }
+        });
 
-// --- 2. AUDIO CONTROLLER LOGIC ---
+        // Track Seeking (user interaction)
+        seekSlider.addEventListener('input', () => {
+            // Calculate new time based on slider value
+            const seekTo = audio.duration * (seekSlider.value / 100);
+            audio.currentTime = seekTo;
+        });
 
-// Play/Pause Toggle
-playPauseBtn.addEventListener('click', () => {
-    if (audio.paused) {
-        audio.play();
-        playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
-    } else {
-        audio.pause();
+        // Set the initial play button icon (should be 'play' because the audio starts paused until click)
         playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
-    }
-});
-
-// Mute/Unmute Toggle
-muteBtn.addEventListener('click', () => {
-    audio.muted = !audio.muted;
-    if (audio.muted) {
-        muteBtn.innerHTML = '<i class="fas fa-volume-off"></i>';
-    } else {
-        muteBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
-    }
-});
-
-// Volume Control
-volumeSlider.addEventListener('input', () => {
-    audio.volume = volumeSlider.value;
-    // Unmute if volume is adjusted
-    if (audio.muted && audio.volume > 0) {
-        audio.muted = false;
-        muteBtn.innerHTML = '<i class="fas fa-volume-up"></i>';
-    }
-});
-
-// Track Seeker Update (while playing)
-audio.addEventListener('timeupdate', () => {
-    const value = (audio.currentTime / audio.duration) * 100;
-    if (!isNaN(value)) {
-        seekSlider.value = value;
-    }
-});
-
-// Track Seeking (user interaction)
-seekSlider.addEventListener('input', () => {
-    // Calculate new time based on slider value
-    const seekTo = audio.duration * (seekSlider.value / 100);
-    audio.currentTime = seekTo;
-});
-
-// Set the initial play button icon (should be 'play' because the audio starts paused until click)
-playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
-</script>
+    </script>
 
 </body>
 
 </html>
-
-
