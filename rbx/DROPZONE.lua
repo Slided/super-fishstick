@@ -1,4 +1,4 @@
--- Aimbot + ESP (fixed): original working mousemoverel aim + revamp features
+
 
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 
@@ -32,47 +32,50 @@ local outlineColor = Color3.fromRGB(0, 0, 0)
 local espMaxDistance = 3000
 
 -- Aimbot
-local fovRadius = 28
-local smoothness = 3
-local deadzoneEnabled = false
-local deadzonePixels = 1.5
+local fovRadius = 35
+local smoothness = 4
+local deadzoneEnabled = true
+local deadzonePixels = 2.5
 local recoilDampenEnabled = true
-local recoilDampenFactor = 0.45
+local recoilDampenFactor = 1
 local wallcheckEnabled = false
-local maxAimDistance = 1500
+local maxAimDistance = 2600
 local aimPartName = "Head"
 local aimHoldKey = Enum.UserInputType.MouseButton2
 local fireKey = Enum.UserInputType.MouseButton1
 
 -- Prediction
 local predictionEnabled = true
-local predictionMinSpeed = 1
+local predictionMinSpeed = 0.77
 local predictionScale = 0.1
-local predictionMaxOffset = 30
-local bulletSpeed = 1500      -- studs/second. 0 = old fixed-scale prediction, no drop
-local bulletDrop = 0          -- studs/second^2 of bullet gravity (0 = no drop comp)
+local predictionMaxOffset = 5
+local bulletSpeed = 900      -- studs/second. 0 = old fixed-scale prediction, no drop
+local bulletDrop = 6          -- studs/second^2 of bullet gravity (0 = no drop comp)
 local farAimEnabled = true    -- aim torso instead of head when far away (bigger hitbox)
-local farAimDistance = 400
+local farAimDistance = 450
 local mouseRemX, mouseRemY = 0, 0
+local frameDt = 1 / 60
 local lockKeepMultiplier = 1.5 -- a locked target is kept until it leaves fovRadius * this
 
 -- Triggerbot
-local triggerEnabled = false
-local triggerRequireAim = false   -- only fire while the aim key is held
-local triggerDelayMs = 30         -- how long a target must stay visible before firing
-local triggerCooldownMs = 100     -- minimum time between shots
-local triggerMaxDistance = 1500
-local triggerTolerancePx = 6      -- also fire if the target is within this many px of the crosshair
-local triggerSeeThrough = 0.5     -- parts at least this transparent don't block the view
+local triggerEnabled = true
+local triggerRequireAim = true   -- only fire while the aim key is held
+local triggerDelayMs = 0         -- how long a target must stay visible before firing
+local triggerCooldownMs = 30     -- minimum time between shots
+local triggerMaxDistance = 2000
+local triggerTolerancePx = 4      -- also fire if the target is within this many px of the crosshair
+local triggerSeeThrough = 0.75     -- parts at least this transparent don't block the view
 local triggerPlayers = true
 local triggerAI = true
 local triggerFirstSeen = nil
 local triggerLastShot = 0
 local triggerErrorReported = false
+local triggerDebug = false
+local triggerDebugLast = 0
 
 -- Visuals
-local showFovCircle = true
-local showDeadzoneCircle = true
+local showFovCircle = false
+local showDeadzoneCircle = false
 local showTargetLine = true
 
 -- Config / state
@@ -553,11 +556,11 @@ local function registerTarget(target, category)
 		category = category, isPlayer = isPlayer, isAI = isAI,
 		isVisible = false, hpRatio = nil, healthConn = nil, ancestryConn = nil,
 		prevPos = nil, velocity = Vector3.zero,
-		boxOutline = createDrawing("Square", { Thickness = 3, Filled = false, Color = outlineColor, Visible = false }),
-		box = createDrawing("Square", { Thickness = 1.5, Filled = false, Color = col, Visible = false }),
+		boxOutline = createDrawing("Square", { Thickness = 0.25, Filled = false, Color = outlineColor, Visible = false }),
+		box = createDrawing("Square", { Thickness = 0.75, Filled = false, Color = col, Visible = false }),
 		healthBg = createDrawing("Square", { Filled = true, Color = Color3.fromRGB(20, 20, 20), Transparency = 0.7, Visible = false }),
 		healthFill = createDrawing("Square", { Filled = true, Color = playerEspColor, Visible = false }),
-		infoText = createDrawing("Text", { Size = 14, Center = true, Outline = true, OutlineColor = outlineColor, Color = col, Font = 2, Visible = false }),
+		infoText = createDrawing("Text", { Size = 6, Center = true, Outline = true, OutlineColor = outlineColor, Color = col, Font = 2, Visible = false }),
 	}
 
 	local function updateHealth(hp, maxHp)
@@ -672,7 +675,8 @@ local function updateVelocity(e, pos, dt)
 	end
 	if dt <= 0 or dt > 0.1 then return end
 	local newVel = (pos - e.prevPos) / dt
-	e.velocity = e.velocity and e.velocity:Lerp(newVel, 0.4) or newVel
+	local k = 1 - math.exp(-dt * 30)
+	e.velocity = e.velocity and e.velocity:Lerp(newVel, k) or newVel
 	e.prevPos = pos
 end
 
@@ -680,14 +684,21 @@ local function getPredictedPosition(e, part)
 	local pos = part.Position
 	-- Travel-time mode: lead and drop scale with distance
 	if e.category == "Live" and bulletSpeed > 0 then
-		local t = (pos - camera.CFrame.Position).Magnitude / bulletSpeed
+		local camPos = camera.CFrame.Position
+		local dist = (pos - camPos).Magnitude
 		local result = pos
+		local t = dist / bulletSpeed
 		if predictionEnabled then
 			local vel = e.velocity or Vector3.zero
 			if vel.Magnitude >= predictionMinSpeed then
+				-- the target keeps moving while the bullet flies, so flight time depends on where it
+				-- will be, not where it is: refine it once (a single pass is enough in practice)
+				t = ((pos + vel * t) - camPos).Magnitude / bulletSpeed
 				local offset = vel * t
-				if offset.Magnitude > predictionMaxOffset then
-					offset = offset.Unit * predictionMaxOffset
+				-- lead cap scales with sqrt(distance / 300) so far shots aren't over-clamped
+				local cap = predictionMaxOffset * math.max(1, math.sqrt(dist / 300))
+				if offset.Magnitude > cap then
+					offset = offset.Unit * cap
 				end
 				result = result + offset
 			end
@@ -746,6 +757,7 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
 	if input.UserInputType == aimHoldKey then
 		isAiming = true
 		lockedTarget = nil
+		mouseRemX, mouseRemY = 0, 0
 	elseif input.UserInputType == fireKey then
 		isFiring = true
 	end
@@ -789,7 +801,9 @@ local function applyAimStep(targetPart, entry)
 	dYaw = math.atan2(math.sin(dYaw), math.cos(dYaw))
 	local dPitch = aimPitch - curPitch
 
-	local alpha = math.clamp(1 / math.max(1, smoothness), 0, 1)
+	-- frame-rate independent smoothing: same pull per second at any FPS (unchanged at 60 fps)
+	local base = math.clamp(1 / math.max(1, smoothness), 0, 1)
+	local alpha = 1 - (1 - base) ^ (math.clamp(frameDt, 0.004, 0.05) * 60)
 	local pitchScale = (isAiming and isFiring and recoilDampenEnabled) and recoilDampenFactor or 1
 	local stepYaw, stepPitch = dYaw * alpha, dPitch * alpha * pitchScale
 
@@ -843,6 +857,25 @@ local function uninjectScript()
 	end
 	if not unloaded and type(Rayfield.Destroy) == "function" then
 		pcall(function() Rayfield:Destroy() end)
+	end
+
+	-- Force-clear anything Unload() left behind
+	pcall(function()
+		-- 1. Rayfield Gen2 ScreenGuis (identified by their unique DisplayOrder values)
+		local containers = { game:GetService("CoreGui"), (gethui and gethui()) }
+		for _, container in ipairs(containers) do
+			if container then
+				for _, gui in ipairs(container:GetChildren()) do
+					if gui:IsA("ScreenGui") and (gui.DisplayOrder == 99999 or gui.DisplayOrder == 100000 or gui.DisplayOrder == 100001) then
+						gui:Destroy()
+					end
+				end
+			end
+		end
+	end)
+	-- 2. Leftover Drawing API objects (FOV circles, ESP boxes, lines)
+	if cleardrawcache then
+		pcall(cleardrawcache)
 	end
 
 	-- give the cursor back to the game (re-applied briefly in case the UI lib resets it)
@@ -1031,6 +1064,10 @@ pcall(function()
 		name = "Trigger On AI", currentValue = triggerAI,
 		callback = function(s) triggerAI = s end,
 	})
+	triggerTab:CreateToggle({
+		name = "Trigger Debug (console)", currentValue = triggerDebug,
+		callback = function(s) triggerDebug = s end,
+	})
 end)
 
 -- Autoload: runs after the UI exists so loaded values also move the sliders/toggles
@@ -1073,6 +1110,14 @@ end
 ----------------------------------------------------------------
 -- Casts a ray and skips the local character plus any see-through part (glass, fences, invisible
 -- hitboxes...). Returns the first solid instance hit, or nil if nothing solid was hit.
+local function findTrackedTarget(inst)
+	while inst and inst ~= Workspace do
+		if trackedTargets[inst] then return inst end
+		inst = inst.Parent
+	end
+	return nil
+end
+
 local function castThroughTransparent(origin, direction)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -1084,19 +1129,16 @@ local function castThroughTransparent(origin, direction)
 		local hit = Workspace:Raycast(origin, direction, params)
 		if not hit then return nil end
 		local inst = hit.Instance
+		-- an enemy's own parts always count as a hit, even if they're invisible hitboxes
+		local owner = findTrackedTarget(inst)
+		if owner and trackedTargets[owner].category == "Live" then
+			return inst
+		end
 		if inst:IsA("BasePart") and inst.Transparency >= triggerSeeThrough then
 			table.insert(filter, inst)
 		else
 			return inst
 		end
-	end
-	return nil
-end
-
-local function findTrackedTarget(inst)
-	while inst and inst ~= Workspace do
-		if trackedTargets[inst] then return inst end
-		inst = inst.Parent
 	end
 	return nil
 end
@@ -1107,6 +1149,14 @@ local function triggerTargetAllowed(target)
 	if entry.isPlayer and not triggerPlayers then return false end
 	if entry.isAI and not triggerAI then return false end
 	return true
+end
+
+local function triggerLog(msg)
+	if not triggerDebug then return end
+	local now = os.clock()
+	if now - triggerDebugLast < 1 then return end
+	triggerDebugLast = now
+	print("[Aimbot][trigger] " .. msg)
 end
 
 local function fireShot()
@@ -1123,6 +1173,7 @@ end
 local function updateTriggerbot()
 	-- menu open or typing = the cursor is free, so never click
 	if menuVisible or UserInputService:GetFocusedTextBox() then
+		triggerLog("blocked: menu is open (press Right Shift to hide it) or a textbox is focused")
 		triggerFirstSeen = nil
 		return
 	end
@@ -1131,59 +1182,66 @@ local function updateTriggerbot()
 		return
 	end
 
-	local origin = camera.CFrame.Position
-	local vp = camera.ViewportSize
-	local center = Vector2.new(vp.X / 2, vp.Y / 2)
-	local found = nil
-
-	-- 1) is a valid target directly under the crosshair (seeing through transparent parts)?
-	local ray = camera:ViewportPointToRay(center.X, center.Y)
-	local hitInst = castThroughTransparent(ray.Origin, ray.Direction * triggerMaxDistance)
-	if hitInst then
-		local t = findTrackedTarget(hitInst)
-		if t and triggerTargetAllowed(t) then found = t end
-	end
-
-	-- 2) otherwise: a target within a few pixels of the crosshair with a clear line of sight
-	if not found and triggerTolerancePx > 0 then
-		for target in pairs(trackedTargets) do
-			if triggerTargetAllowed(target) then
-				local part = getAimPart(target)
-				if part then
-					local delta = part.Position - origin
-					if delta.Magnitude <= triggerMaxDistance then
-						local sp = camera:WorldToViewportPoint(part.Position)
-						if sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= triggerTolerancePx then
-							local h = castThroughTransparent(origin, delta + delta.Unit)
-							if h and findTrackedTarget(h) == target then
-								found = target
-								break
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-
-	if not found then
-		triggerFirstSeen = nil
-		return
-	end
-
-	local now = os.clock()
-	triggerFirstSeen = triggerFirstSeen or now
-	if (now - triggerFirstSeen) * 1000 >= triggerDelayMs and (now - triggerLastShot) * 1000 >= triggerCooldownMs then
-		triggerLastShot = now
-		fireShot()
-	end
-end
+    local origin = camera.CFrame.Position
+    -- Must be a 2D Vector2 so both ViewportPointToRay and the pixel distance check work
+    local center = camera.ViewportSize / 2
+    local found = nil
+    
+    -- 1) Direct center raycast (seeing through transparent parts)
+    local ray = camera:ViewportPointToRay(center.X, center.Y)
+    local hitInst = castThroughTransparent(ray.Origin, ray.Direction * triggerMaxDistance)
+    if hitInst then
+        local t = findTrackedTarget(hitInst)
+        if t and triggerTargetAllowed(t) then 
+            found = t 
+        end
+    end
+    
+    -- 2) Fallback pixel tolerance check around the screen center
+    if not found and triggerTolerancePx > 0 then
+        for target in pairs(trackedTargets) do
+            if triggerTargetAllowed(target) then
+                local part = getAimPart(target)
+                if part then
+                    local delta = part.Position - origin
+                    if delta.Magnitude <= triggerMaxDistance then
+                        local sp = camera:WorldToViewportPoint(part.Position)
+                        -- Check sp.Z > 0 (in front of camera) and pixel distance from 2D center
+                        if sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= triggerTolerancePx then
+                            -- Extend direction slightly past part center to ensure a clean hit
+                            local h = castThroughTransparent(origin, delta + delta.Unit)
+                            if h and findTrackedTarget(h) == target then
+                                found = target
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    
+    if not found then
+        triggerLog("no valid target under the cursor")
+        triggerFirstSeen = nil
+        return
+    end
+    
+    local now = os.clock()
+    triggerFirstSeen = triggerFirstSeen or now
+    if (now - triggerFirstSeen) * 1000 >= triggerDelayMs and (now - triggerLastShot) * 1000 >= triggerCooldownMs then
+        triggerLastShot = now
+        triggerLog("firing at " .. tostring(found.Name))
+        fireShot()
+    end
+end    
 
 ----------------------------------------------------------------
 -- Main loop
 ----------------------------------------------------------------
 trackConnection(RunService.RenderStepped:Connect(function(dt)
 	if isScriptUnloaded then return end
+	frameDt = dt
 	camera = Workspace.CurrentCamera
 	if not camera then return end
 
