@@ -56,6 +56,20 @@ local farAimDistance = 400
 local mouseRemX, mouseRemY = 0, 0
 local lockKeepMultiplier = 1.5 -- a locked target is kept until it leaves fovRadius * this
 
+-- Triggerbot
+local triggerEnabled = false
+local triggerRequireAim = false   -- only fire while the aim key is held
+local triggerDelayMs = 30         -- how long a target must stay visible before firing
+local triggerCooldownMs = 100     -- minimum time between shots
+local triggerMaxDistance = 1500
+local triggerTolerancePx = 6      -- also fire if the target is within this many px of the crosshair
+local triggerSeeThrough = 0.5     -- parts at least this transparent don't block the view
+local triggerPlayers = true
+local triggerAI = true
+local triggerFirstSeen = nil
+local triggerLastShot = 0
+local triggerErrorReported = false
+
 -- Visuals
 local showFovCircle = true
 local showDeadzoneCircle = true
@@ -101,6 +115,15 @@ local uiValue = {
 	playerEspColor = function() return playerEspColor end,
 	aiEspColor = function() return aiEspColor end,
 	vehicleEspColor = function() return vehicleEspColor end,
+	triggerEnabled = function() return triggerEnabled end,
+	triggerRequireAim = function() return triggerRequireAim end,
+	triggerDelayMs = function() return triggerDelayMs end,
+	triggerCooldownMs = function() return triggerCooldownMs end,
+	triggerMaxDistance = function() return triggerMaxDistance end,
+	triggerTolerancePx = function() return triggerTolerancePx end,
+	triggerSeeThrough = function() return triggerSeeThrough end,
+	triggerPlayers = function() return triggerPlayers end,
+	triggerAI = function() return triggerAI end,
 }
 local nameToKey = {
 	["FOV Radius"] = "fovRadius",
@@ -126,6 +149,15 @@ local nameToKey = {
 	["Player ESP Color"] = "playerEspColor",
 	["AI ESP Color"] = "aiEspColor",
 	["Vehicle ESP Color"] = "vehicleEspColor",
+	["Triggerbot"] = "triggerEnabled",
+	["Only While Aim Key Held"] = "triggerRequireAim",
+	["Trigger Delay"] = "triggerDelayMs",
+	["Trigger Cooldown"] = "triggerCooldownMs",
+	["Trigger Max Distance"] = "triggerMaxDistance",
+	["Trigger Tolerance"] = "triggerTolerancePx",
+	["See-Through Transparency"] = "triggerSeeThrough",
+	["Trigger On Players"] = "triggerPlayers",
+	["Trigger On AI"] = "triggerAI",
 }
 
 local function syncUi()
@@ -275,6 +307,10 @@ local function serializeConfig()
 		maxAimDistance = maxAimDistance, espMaxDistance = espMaxDistance,
 		bulletSpeed = bulletSpeed, bulletDrop = bulletDrop,
 		farAimEnabled = farAimEnabled, farAimDistance = farAimDistance,
+		triggerEnabled = triggerEnabled, triggerRequireAim = triggerRequireAim,
+		triggerDelayMs = triggerDelayMs, triggerCooldownMs = triggerCooldownMs,
+		triggerMaxDistance = triggerMaxDistance, triggerTolerancePx = triggerTolerancePx,
+		triggerSeeThrough = triggerSeeThrough, triggerPlayers = triggerPlayers, triggerAI = triggerAI,
 		playerEspColor = colorToRgbTable(playerEspColor),
 		aiEspColor = colorToRgbTable(aiEspColor),
 		vehicleEspColor = colorToRgbTable(vehicleEspColor),
@@ -335,6 +371,15 @@ local function applyConfigData(cfg)
 	num("bulletDrop", function(v) bulletDrop = v end)
 	bool("farAimEnabled", function(v) farAimEnabled = v end)
 	num("farAimDistance", function(v) farAimDistance = v end)
+	bool("triggerEnabled", function(v) triggerEnabled = v end)
+	bool("triggerRequireAim", function(v) triggerRequireAim = v end)
+	num("triggerDelayMs", function(v) triggerDelayMs = v end)
+	num("triggerCooldownMs", function(v) triggerCooldownMs = v end)
+	num("triggerMaxDistance", function(v) triggerMaxDistance = v end)
+	num("triggerTolerancePx", function(v) triggerTolerancePx = v end)
+	num("triggerSeeThrough", function(v) triggerSeeThrough = v end)
+	bool("triggerPlayers", function(v) triggerPlayers = v end)
+	bool("triggerAI", function(v) triggerAI = v end)
 	playerEspColor = rgbTableToColor(cfg.playerEspColor, playerEspColor)
 	aiEspColor = rgbTableToColor(cfg.aiEspColor, aiEspColor)
 	vehicleEspColor = rgbTableToColor(cfg.vehicleEspColor, vehicleEspColor)
@@ -948,6 +993,46 @@ pcall(function()
 	settingsTab:CreateButton({ name = "Uninject Script", callback = uninjectScript })
 end)
 
+pcall(function()
+	local triggerTab = hookTab(window:CreateTab({ name = "Trigger", icon = 93364949241311 }))
+	triggerTab:CreateToggle({
+		name = "Triggerbot", currentValue = triggerEnabled,
+		callback = function(s) triggerEnabled = s end,
+	})
+	triggerTab:CreateToggle({
+		name = "Only While Aim Key Held", currentValue = triggerRequireAim,
+		callback = function(s) triggerRequireAim = s end,
+	})
+	triggerTab:CreateSlider({
+		name = "Trigger Delay", range = {0, 300}, increment = 5, suffix = "ms",
+		currentValue = triggerDelayMs, callback = function(v) triggerDelayMs = v end,
+	})
+	triggerTab:CreateSlider({
+		name = "Trigger Cooldown", range = {30, 500}, increment = 10, suffix = "ms",
+		currentValue = triggerCooldownMs, callback = function(v) triggerCooldownMs = v end,
+	})
+	triggerTab:CreateSlider({
+		name = "Trigger Max Distance", range = {100, 3000}, increment = 50, suffix = "studs",
+		currentValue = triggerMaxDistance, callback = function(v) triggerMaxDistance = v end,
+	})
+	triggerTab:CreateSlider({
+		name = "Trigger Tolerance", range = {0, 30}, increment = 1, suffix = "px",
+		currentValue = triggerTolerancePx, callback = function(v) triggerTolerancePx = v end,
+	})
+	triggerTab:CreateSlider({
+		name = "See-Through Transparency", range = {0.1, 1}, increment = 0.05, suffix = "",
+		currentValue = triggerSeeThrough, callback = function(v) triggerSeeThrough = v end,
+	})
+	triggerTab:CreateToggle({
+		name = "Trigger On Players", currentValue = triggerPlayers,
+		callback = function(s) triggerPlayers = s end,
+	})
+	triggerTab:CreateToggle({
+		name = "Trigger On AI", currentValue = triggerAI,
+		callback = function(s) triggerAI = s end,
+	})
+end)
+
 -- Autoload: runs after the UI exists so loaded values also move the sliders/toggles
 task.delay(0.5, function()
 	if not isScriptUnloaded then runAutoload() end
@@ -981,6 +1066,117 @@ end))
 if type(mousemoverel) ~= "function" then
 	-- not fatal: some executors expose it as a callable object, so we still try to call it below
 	warn("[Aimbot] type(mousemoverel) is '" .. type(mousemoverel) .. "' - will still attempt to call it")
+end
+
+----------------------------------------------------------------
+-- Triggerbot
+----------------------------------------------------------------
+-- Casts a ray and skips the local character plus any see-through part (glass, fences, invisible
+-- hitboxes...). Returns the first solid instance hit, or nil if nothing solid was hit.
+local function castThroughTransparent(origin, direction)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	local filter = {}
+	if localPlayer.Character then table.insert(filter, localPlayer.Character) end
+	for _ = 1, 10 do
+		params.FilterDescendantsInstances = filter
+		local hit = Workspace:Raycast(origin, direction, params)
+		if not hit then return nil end
+		local inst = hit.Instance
+		if inst:IsA("BasePart") and inst.Transparency >= triggerSeeThrough then
+			table.insert(filter, inst)
+		else
+			return inst
+		end
+	end
+	return nil
+end
+
+local function findTrackedTarget(inst)
+	while inst and inst ~= Workspace do
+		if trackedTargets[inst] then return inst end
+		inst = inst.Parent
+	end
+	return nil
+end
+
+local function triggerTargetAllowed(target)
+	if not isValidAimTarget(target) then return false end
+	local entry = trackedTargets[target]
+	if entry.isPlayer and not triggerPlayers then return false end
+	if entry.isAI and not triggerAI then return false end
+	return true
+end
+
+local function fireShot()
+	if type(mouse1click) == "function" then
+		mouse1click()
+	elseif type(mouse1press) == "function" and type(mouse1release) == "function" then
+		mouse1press()
+		task.delay(0.02, mouse1release)
+	else
+		error("no mouse1click / mouse1press available in this executor")
+	end
+end
+
+local function updateTriggerbot()
+	-- menu open or typing = the cursor is free, so never click
+	if menuVisible or UserInputService:GetFocusedTextBox() then
+		triggerFirstSeen = nil
+		return
+	end
+	if triggerRequireAim and not isAiming then
+		triggerFirstSeen = nil
+		return
+	end
+
+	local origin = camera.CFrame.Position
+	local vp = camera.ViewportSize
+	local center = Vector2.new(vp.X / 2, vp.Y / 2)
+	local found = nil
+
+	-- 1) is a valid target directly under the crosshair (seeing through transparent parts)?
+	local ray = camera:ViewportPointToRay(center.X, center.Y)
+	local hitInst = castThroughTransparent(ray.Origin, ray.Direction * triggerMaxDistance)
+	if hitInst then
+		local t = findTrackedTarget(hitInst)
+		if t and triggerTargetAllowed(t) then found = t end
+	end
+
+	-- 2) otherwise: a target within a few pixels of the crosshair with a clear line of sight
+	if not found and triggerTolerancePx > 0 then
+		for target in pairs(trackedTargets) do
+			if triggerTargetAllowed(target) then
+				local part = getAimPart(target)
+				if part then
+					local delta = part.Position - origin
+					if delta.Magnitude <= triggerMaxDistance then
+						local sp = camera:WorldToViewportPoint(part.Position)
+						if sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= triggerTolerancePx then
+							local h = castThroughTransparent(origin, delta + delta.Unit)
+							if h and findTrackedTarget(h) == target then
+								found = target
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if not found then
+		triggerFirstSeen = nil
+		return
+	end
+
+	local now = os.clock()
+	triggerFirstSeen = triggerFirstSeen or now
+	if (now - triggerFirstSeen) * 1000 >= triggerDelayMs and (now - triggerLastShot) * 1000 >= triggerCooldownMs then
+		triggerLastShot = now
+		fireShot()
+	end
 end
 
 ----------------------------------------------------------------
@@ -1037,6 +1233,17 @@ trackConnection(RunService.RenderStepped:Connect(function(dt)
 			warn("[Aimbot] aim error: " .. tostring(err))
 			notifyStatus("Aim error", tostring(err))
 		end
+	end
+
+	if triggerEnabled then
+		local okT, errT = pcall(updateTriggerbot)
+		if not okT and not triggerErrorReported then
+			triggerErrorReported = true
+			warn("[Aimbot] triggerbot error: " .. tostring(errT))
+			notifyStatus("Triggerbot error", tostring(errT))
+		end
+	else
+		triggerFirstSeen = nil
 	end
 
 	if showTargetLine and activeAimPart and activeAimPart.Parent then
