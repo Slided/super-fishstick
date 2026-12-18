@@ -1,5 +1,3 @@
-
-
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 
 local Players = game:GetService("Players")
@@ -11,7 +9,6 @@ local HttpService = game:GetService("HttpService")
 local localPlayer = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
 
--- remember the game's own cursor state so uninject can hand it back
 local originalMouseBehavior = UserInputService.MouseBehavior
 local originalMouseIcon = UserInputService.MouseIconEnabled
 local function restoreMouse()
@@ -24,14 +21,12 @@ end
 local vehiclesFolder = Workspace:WaitForChild("Vehicles")
 local liveFolder = Workspace:WaitForChild("Live")
 
--- ESP
 local playerEspColor = Color3.fromRGB(0, 255, 100)
 local aiEspColor = Color3.fromRGB(255, 60, 60)
 local vehicleEspColor = Color3.fromRGB(0, 200, 255)
 local outlineColor = Color3.fromRGB(0, 0, 0)
 local espMaxDistance = 3000
 
--- Aimbot
 local fovRadius = 35
 local smoothness = 4
 local deadzoneEnabled = true
@@ -44,7 +39,6 @@ local aimPartName = "Head"
 local aimHoldKey = Enum.UserInputType.MouseButton2
 local fireKey = Enum.UserInputType.MouseButton1
 
--- Prediction
 local predictionEnabled = true
 local predictionMinSpeed = 0.77
 local predictionScale = 0.1
@@ -57,7 +51,6 @@ local mouseRemX, mouseRemY = 0, 0
 local frameDt = 1 / 60
 local lockKeepMultiplier = 1.5 -- a locked target is kept until it leaves fovRadius * this
 
--- Triggerbot
 local triggerEnabled = true
 local triggerRequireAim = true   -- only fire while the aim key is held
 local triggerDelayMs = 0         -- how long a target must stay visible before firing
@@ -72,14 +65,34 @@ local triggerLastShot = 0
 local triggerErrorReported = false
 local triggerDebug = false
 local triggerDebugLast = 0
+local triggerHoldMode = true         -- hold the mouse button while on target (off = short taps)
+local triggerPulseMs = 45            -- tap length when Hold To Fire is off
+local triggerBlockOverMenu = true    -- never fire while the cursor is over the menu
+local triggerHeld = false
+local triggerHeldTarget = nil   -- which target the held button is currently "for"
+local triggerSwitchGapMs = 35   -- forced release length when the held target changes (lets semi-auto refire)
+local triggerPendingRepress = nil
+local menuKey = Enum.KeyCode.RightShift
+local menuKeyChangedAt = 0
 
--- Visuals
 local showFovCircle = false
 local showDeadzoneCircle = false
 local showTargetLine = true
+local espShowPlayers = true
+local espShowAI = true
+local espShowVehicles = true
+local espShowSkeleton = true     -- Live targets: skeleton lines (default, slimmer than boxes)
+local espShowBoxes = false       -- Live targets: bounding box (vehicles always use a box)
+local espShowHealthBar = true
+local espShowNameTag = true
+local ESP_BOX_THICKNESS = 1
+local ESP_SKELETON_THICKNESS = 1.1
+local wallBlockMaterials = { [Enum.Material.Glass] = true, [Enum.Material.ForceField] = true }
 
--- Config / state
-local configFolder = "RayfieldAimESPConfigs"
+local cullEnabled = true   -- skip the expensive box/skeleton projection work for anything outside the view cone
+local cullFovPadding = 12  -- degrees of slack added around the camera's FOV before something gets culled
+
+local configFolder = "liluzivertDROPZONE"
 local activeConfigName = "default"
 local memoryConfigs = {}
 
@@ -91,8 +104,6 @@ local lockedTarget = nil
 local trackedTargets = {}
 local aimErrorReported = false
 
--- Rayfield Gen2 elements return handles: handle:Set(value, true) moves the UI without
--- firing the callback. Config loading uses this so sliders/toggles visibly follow.
 local ui = {}
 local uiValue = {
 	fovRadius = function() return fovRadius end,
@@ -127,42 +138,20 @@ local uiValue = {
 	triggerSeeThrough = function() return triggerSeeThrough end,
 	triggerPlayers = function() return triggerPlayers end,
 	triggerAI = function() return triggerAI end,
+	triggerHoldMode = function() return triggerHoldMode end,
+	triggerPulseMs = function() return triggerPulseMs end,
+	triggerBlockOverMenu = function() return triggerBlockOverMenu end,
+	triggerDebug = function() return triggerDebug end,
+	espShowPlayers = function() return espShowPlayers end,
+	espShowAI = function() return espShowAI end,
+	espShowVehicles = function() return espShowVehicles end,
+	espShowSkeleton = function() return espShowSkeleton end,
+	espShowBoxes = function() return espShowBoxes end,
+	espShowHealthBar = function() return espShowHealthBar end,
+	espShowNameTag = function() return espShowNameTag end,
+	cullEnabled = function() return cullEnabled end,
+	cullFovPadding = function() return cullFovPadding end,
 }
-local nameToKey = {
-	["FOV Radius"] = "fovRadius",
-	["Smoothness (use 3 or higher)"] = "smoothness",
-	["Deadzone Enabled"] = "deadzoneEnabled",
-	["Deadzone"] = "deadzonePixels",
-	["Firing Recoil Dampen"] = "recoilDampenEnabled",
-	["Recoil Dampen"] = "recoilDampenFactor",
-	["Wallcheck"] = "wallcheckEnabled",
-	["Velocity Prediction"] = "predictionEnabled",
-	["Prediction Scale"] = "predictionScale",
-	["Max Prediction Offset"] = "predictionMaxOffset",
-	["Prediction Min Speed"] = "predictionMinSpeed",
-	["Max Aim Distance"] = "maxAimDistance",
-	["Aim Torso When Far"] = "farAimEnabled",
-	["Far Distance"] = "farAimDistance",
-	["Bullet Speed (0 = old prediction)"] = "bulletSpeed",
-	["Bullet Drop"] = "bulletDrop",
-	["Show FOV Circle"] = "showFovCircle",
-	["Show Deadzone Circle"] = "showDeadzoneCircle",
-	["Show Target Snap Line"] = "showTargetLine",
-	["Max ESP Distance"] = "espMaxDistance",
-	["Player ESP Color"] = "playerEspColor",
-	["AI ESP Color"] = "aiEspColor",
-	["Vehicle ESP Color"] = "vehicleEspColor",
-	["Triggerbot"] = "triggerEnabled",
-	["Only While Aim Key Held"] = "triggerRequireAim",
-	["Trigger Delay"] = "triggerDelayMs",
-	["Trigger Cooldown"] = "triggerCooldownMs",
-	["Trigger Max Distance"] = "triggerMaxDistance",
-	["Trigger Tolerance"] = "triggerTolerancePx",
-	["See-Through Transparency"] = "triggerSeeThrough",
-	["Trigger On Players"] = "triggerPlayers",
-	["Trigger On AI"] = "triggerAI",
-}
-
 local function syncUi()
 	for key, handle in pairs(ui) do
 		local getter = uiValue[key]
@@ -174,27 +163,18 @@ local function syncUi()
 	end
 end
 
--- wraps a tab so every slider/toggle/color picker handle gets remembered by config key
-local function hookTab(tab)
-	for _, method in ipairs({ "CreateSlider", "CreateToggle", "CreateColorPicker" }) do
-		pcall(function()
-			local original = tab[method]
-			if type(original) == "function" then
-				tab[method] = function(self, props, ...)
-					local handle = original(self, props, ...)
-					local key = type(props) == "table" and nameToKey[props.name]
-					if key and handle then ui[key] = handle end
-					return handle
-				end
-			end
-		end)
-	end
-	return tab
-end
-
 local function trackConnection(conn)
 	if conn then table.insert(activeConnections, conn) end
 	return conn
+end
+
+local function releaseTrigger()
+	if triggerHeld then
+		triggerHeld = false
+		if type(mouse1release) == "function" then pcall(mouse1release) end
+	end
+	triggerHeldTarget = nil
+	triggerPendingRepress = nil
 end
 
 local function notifyStatus(title, content)
@@ -255,9 +235,19 @@ local function refreshAllEspColors()
 	end
 end
 
-----------------------------------------------------------------
--- Wallcheck
-----------------------------------------------------------------
+-- Shared "is this part something a shot/sightline should pass through" check, used by both the
+-- aim wallcheck and the triggerbot. Transparency alone is unreliable (some games give solid
+-- geometry a see-through *visual* layer, or put the real collision on an invisible proxy part
+-- that a Raycast simply can't see at all -- that second case can't be fixed from a script, since
+-- Raycast only ever reports parts that have CanQuery enabled). This adds Material as a second,
+-- independent signal: Glass/ForceField always counts as passable even at low Transparency, and a
+-- part below the Transparency threshold still blocks even if something upstream misclassified it.
+local function isPassablePart(inst)
+	if not inst or not inst:IsA("BasePart") then return false end
+	if wallBlockMaterials[inst.Material] then return true end
+	return inst.Transparency >= triggerSeeThrough
+end
+
 local function isTargetVisible(target, aimPart, targetPos)
 	if not wallcheckEnabled then return true end
 	if not aimPart or not aimPart.Parent then return false end
@@ -279,12 +269,10 @@ local function isTargetVisible(target, aimPart, targetPos)
 	if not hit then return true end
 	if target:IsA("Model") and hit.Instance:IsDescendantOf(target) then return true end
 	if hit.Instance == aimPart then return true end
+	if isPassablePart(hit.Instance) then return true end
 	return false
 end
 
-----------------------------------------------------------------
--- Config
-----------------------------------------------------------------
 local function colorToRgbTable(c)
 	return { r = math.floor(c.R * 255 + 0.5), g = math.floor(c.G * 255 + 0.5), b = math.floor(c.B * 255 + 0.5) }
 end
@@ -314,6 +302,11 @@ local function serializeConfig()
 		triggerDelayMs = triggerDelayMs, triggerCooldownMs = triggerCooldownMs,
 		triggerMaxDistance = triggerMaxDistance, triggerTolerancePx = triggerTolerancePx,
 		triggerSeeThrough = triggerSeeThrough, triggerPlayers = triggerPlayers, triggerAI = triggerAI,
+		triggerHoldMode = triggerHoldMode, triggerPulseMs = triggerPulseMs, triggerBlockOverMenu = triggerBlockOverMenu,
+		espShowPlayers = espShowPlayers, espShowAI = espShowAI, espShowVehicles = espShowVehicles,
+		espShowSkeleton = espShowSkeleton, espShowBoxes = espShowBoxes,
+		espShowHealthBar = espShowHealthBar, espShowNameTag = espShowNameTag,
+		cullEnabled = cullEnabled, cullFovPadding = cullFovPadding,
 		playerEspColor = colorToRgbTable(playerEspColor),
 		aiEspColor = colorToRgbTable(aiEspColor),
 		vehicleEspColor = colorToRgbTable(vehicleEspColor),
@@ -326,7 +319,7 @@ end
 
 local function sanitizeConfigName(name)
 	local s = tostring(name or "default"):gsub("[^%w_%-]", "")
-	if s == "" or s == "__autoload" then return "default" end -- "__autoload" is reserved
+	if s == "" or s == "__autoload" then return "default" end 
 	return s
 end
 
@@ -383,6 +376,18 @@ local function applyConfigData(cfg)
 	num("triggerSeeThrough", function(v) triggerSeeThrough = v end)
 	bool("triggerPlayers", function(v) triggerPlayers = v end)
 	bool("triggerAI", function(v) triggerAI = v end)
+	bool("triggerHoldMode", function(v) triggerHoldMode = v end)
+	num("triggerPulseMs", function(v) triggerPulseMs = v end)
+	bool("triggerBlockOverMenu", function(v) triggerBlockOverMenu = v end)
+	bool("espShowPlayers", function(v) espShowPlayers = v end)
+	bool("espShowAI", function(v) espShowAI = v end)
+	bool("espShowVehicles", function(v) espShowVehicles = v end)
+	bool("espShowSkeleton", function(v) espShowSkeleton = v end)
+	bool("espShowBoxes", function(v) espShowBoxes = v end)
+	bool("espShowHealthBar", function(v) espShowHealthBar = v end)
+	bool("espShowNameTag", function(v) espShowNameTag = v end)
+	bool("cullEnabled", function(v) cullEnabled = v end)
+	num("cullFovPadding", function(v) cullFovPadding = v end)
 	playerEspColor = rgbTableToColor(cfg.playerEspColor, playerEspColor)
 	aiEspColor = rgbTableToColor(cfg.aiEspColor, aiEspColor)
 	vehicleEspColor = rgbTableToColor(cfg.vehicleEspColor, vehicleEspColor)
@@ -436,9 +441,6 @@ local function listSavedConfigs()
 	return names
 end
 
-----------------------------------------------------------------
--- Autoload (remembers which config to load on startup, stored beside the configs)
-----------------------------------------------------------------
 local AUTOLOAD_FILE = configFolder .. "/__autoload.json"
 local autoloadEnabled, autoloadName = false, "default"
 
@@ -486,9 +488,6 @@ local function runAutoload()
 	notifyStatus("Autoload", ok and ("Autoloaded '" .. autoloadName .. "'.") or msg)
 end
 
-----------------------------------------------------------------
--- Drawings / targets
-----------------------------------------------------------------
 local function destroyDrawings(target)
 	local e = trackedTargets[target]
 	if not e then return end
@@ -499,6 +498,9 @@ local function destroyDrawings(target)
 	safeRemoveDrawing(e.healthBg)
 	safeRemoveDrawing(e.healthFill)
 	safeRemoveDrawing(e.infoText)
+	if e.skeletonBones then
+		for _, bone in ipairs(e.skeletonBones) do safeRemoveDrawing(bone.line) end
+	end
 	trackedTargets[target] = nil
 end
 
@@ -508,15 +510,48 @@ local function createDrawing(drawType, props)
 	return obj
 end
 
+-- R15/R6 bone pairs; a pair is only used if both parts exist on the target's rig
+local SKELETON_BONES = {
+	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+	{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+	{ "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+	{ "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+	{ "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+	-- R6 fallback (only used if the R15 names above aren't found on this rig)
+	{ "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
+	{ "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+}
+
+local function buildSkeletonBones(target)
+	if not target:IsA("Model") then return {} end
+	local bones = {}
+	for _, pair in ipairs(SKELETON_BONES) do
+		local a = target:FindFirstChild(pair[1])
+		local b = target:FindFirstChild(pair[2])
+		if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+			table.insert(bones, {
+				a = a, b = b,
+				line = createDrawing("Line", { Thickness = ESP_SKELETON_THICKNESS, Visible = false }),
+			})
+		end
+	end
+	return bones
+end
+
 local function setDrawingsVisible(e, state)
 	if e.isVisible == state then return end
 	e.isVisible = state
-	e.boxOutline.Visible = state
-	e.box.Visible = state
-	e.infoText.Visible = state
-	local showHealth = state and (e.hpRatio ~= nil)
-	e.healthBg.Visible = showHealth
-	e.healthFill.Visible = showHealth
+	if not state then
+		e.boxOutline.Visible = false
+		e.box.Visible = false
+		e.infoText.Visible = false
+		e.healthBg.Visible = false
+		e.healthFill.Visible = false
+		if e.skeletonBones then
+			for _, bone in ipairs(e.skeletonBones) do bone.line.Visible = false end
+		end
+	end
+	-- turning ON: the render loop sets each element's visibility per the ESP toggles
 end
 
 local function getTargetRootAndHalfSize(target, category)
@@ -556,11 +591,12 @@ local function registerTarget(target, category)
 		category = category, isPlayer = isPlayer, isAI = isAI,
 		isVisible = false, hpRatio = nil, healthConn = nil, ancestryConn = nil,
 		prevPos = nil, velocity = Vector3.zero,
-		boxOutline = createDrawing("Square", { Thickness = 0.25, Filled = false, Color = outlineColor, Visible = false }),
-		box = createDrawing("Square", { Thickness = 0.75, Filled = false, Color = col, Visible = false }),
+		boxOutline = createDrawing("Square", { Thickness = ESP_BOX_THICKNESS, Filled = false, Color = outlineColor, Transparency = 0.5, Visible = false }),
+		box = createDrawing("Square", { Thickness = ESP_BOX_THICKNESS, Filled = false, Color = col, Visible = false }),
+		skeletonBones = nil,
 		healthBg = createDrawing("Square", { Filled = true, Color = Color3.fromRGB(20, 20, 20), Transparency = 0.7, Visible = false }),
 		healthFill = createDrawing("Square", { Filled = true, Color = playerEspColor, Visible = false }),
-		infoText = createDrawing("Text", { Size = 6, Center = true, Outline = true, OutlineColor = outlineColor, Color = col, Font = 2, Visible = false }),
+		infoText = createDrawing("Text", { Size = 14, Center = true, Outline = true, OutlineColor = outlineColor, Color = col, Font = 2, Visible = false }),
 	}
 
 	local function updateHealth(hp, maxHp)
@@ -595,6 +631,8 @@ local function registerTarget(target, category)
 		end
 	end
 
+	if category == "Live" then entry.skeletonBones = buildSkeletonBones(target) end
+
 	trackedTargets[target] = entry
 	entry.ancestryConn = target.AncestryChanged:Connect(function(_, parent)
 		if not parent then destroyDrawings(target) end
@@ -612,6 +650,18 @@ local function scanAndWatch(folder, category)
 end
 scanAndWatch(vehiclesFolder, "Vehicles")
 scanAndWatch(liveFolder, "Live")
+
+-- Performance: skip the expensive per-target box/skeleton projection work entirely for
+-- anything well outside the camera's view cone, instead of computing it and hiding it after.
+local function isWithinRenderCone(position)
+	local camCF = camera.CFrame
+	local toTarget = position - camCF.Position
+	local mag = toTarget.Magnitude
+	if mag < 0.01 then return true end
+	local dot = (toTarget / mag):Dot(camCF.LookVector)
+	local halfFov = math.rad((camera.FieldOfView / 2) + cullFovPadding)
+	return dot >= math.cos(halfFov)
+end
 
 local function getScreenBoundingBox(cf, halfSize)
 	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
@@ -631,9 +681,6 @@ local function getScreenBoundingBox(cf, halfSize)
 	return Vector2.new(minX, minY), Vector2.new(maxX - minX, maxY - minY)
 end
 
-----------------------------------------------------------------
--- Aim logic (same structure as the working original)
-----------------------------------------------------------------
 local function getAimPart(target)
 	if not target or not target.Parent then return nil end
 	if target:IsA("Model") then
@@ -682,7 +729,6 @@ end
 
 local function getPredictedPosition(e, part)
 	local pos = part.Position
-	-- Travel-time mode: lead and drop scale with distance
 	if e.category == "Live" and bulletSpeed > 0 then
 		local camPos = camera.CFrame.Position
 		local dist = (pos - camPos).Magnitude
@@ -691,11 +737,8 @@ local function getPredictedPosition(e, part)
 		if predictionEnabled then
 			local vel = e.velocity or Vector3.zero
 			if vel.Magnitude >= predictionMinSpeed then
-				-- the target keeps moving while the bullet flies, so flight time depends on where it
-				-- will be, not where it is: refine it once (a single pass is enough in practice)
 				t = ((pos + vel * t) - camPos).Magnitude / bulletSpeed
 				local offset = vel * t
-				-- lead cap scales with sqrt(distance / 300) so far shots aren't over-clamped
 				local cap = predictionMaxOffset * math.max(1, math.sqrt(dist / 300))
 				if offset.Magnitude > cap then
 					offset = offset.Unit * cap
@@ -801,7 +844,6 @@ local function applyAimStep(targetPart, entry)
 	dYaw = math.atan2(math.sin(dYaw), math.cos(dYaw))
 	local dPitch = aimPitch - curPitch
 
-	-- frame-rate independent smoothing: same pull per second at any FPS (unchanged at 60 fps)
 	local base = math.clamp(1 / math.max(1, smoothness), 0, 1)
 	local alpha = 1 - (1 - base) ^ (math.clamp(frameDt, 0.004, 0.05) * 60)
 	local pitchScale = (isAiming and isFiring and recoilDampenEnabled) and recoilDampenFactor or 1
@@ -816,7 +858,6 @@ local function applyAimStep(targetPart, entry)
 	local dx = -math.deg(stepYaw) / math.max(0.0001, degPerPixelYaw)
 	local dy = -math.deg(stepPitch) / math.max(0.0001, degPerPixelPitch)
 
-	-- carry sub-pixel remainders so tiny long-range corrections still add up
 	dx = dx + mouseRemX
 	dy = dy + mouseRemY
 	if math.abs(dx) > 150 then dx = math.sign(dx) * 150 end
@@ -830,9 +871,6 @@ local function applyAimStep(targetPart, entry)
 	end
 end
 
-----------------------------------------------------------------
--- UI
-----------------------------------------------------------------
 local window = Rayfield:CreateWindow({
 	name = "Aimbot Settings",
 	subtitle = "Rayfield Gen2",
@@ -843,6 +881,7 @@ local function uninjectScript()
 	if isScriptUnloaded then return end
 	isScriptUnloaded = true
 	isAiming, isFiring, lockedTarget = false, false, nil
+	releaseTrigger()
 	for _, c in ipairs(activeConnections) do pcall(function() c:Disconnect() end) end
 	table.clear(activeConnections)
 	for target in pairs(trackedTargets) do destroyDrawings(target) end
@@ -850,7 +889,6 @@ local function uninjectScript()
 	safeRemoveDrawing(deadzoneDrawing)
 	safeRemoveDrawing(targetLineDrawing)
 
-	-- Rayfield Gen2 v1.2.6 uses :Unload(); :Destroy() kept as a fallback for older builds
 	local unloaded = false
 	if type(Rayfield.Unload) == "function" then
 		unloaded = pcall(function() Rayfield:Unload() end)
@@ -859,9 +897,7 @@ local function uninjectScript()
 		pcall(function() Rayfield:Destroy() end)
 	end
 
-	-- Force-clear anything Unload() left behind
 	pcall(function()
-		-- 1. Rayfield Gen2 ScreenGuis (identified by their unique DisplayOrder values)
 		local containers = { game:GetService("CoreGui"), (gethui and gethui()) }
 		for _, container in ipairs(containers) do
 			if container then
@@ -873,12 +909,11 @@ local function uninjectScript()
 			end
 		end
 	end)
-	-- 2. Leftover Drawing API objects (FOV circles, ESP boxes, lines)
+
 	if cleardrawcache then
 		pcall(cleardrawcache)
 	end
 
-	-- give the cursor back to the game (re-applied briefly in case the UI lib resets it)
 	restoreMouse()
 	task.spawn(function()
 		for _ = 1, 10 do
@@ -888,195 +923,224 @@ local function uninjectScript()
 	end)
 end
 
-local mainTab = hookTab(window:CreateTab({ name = "Main", icon = 93364949241311 }))
-mainTab:CreateSlider({
-	name = "FOV Radius", range = {20, 400}, increment = 1, suffix = "pixels",
-	currentValue = fovRadius, callback = function(v) fovRadius = v end,
-})
-mainTab:CreateSlider({
-	name = "Smoothness (use 3 or higher)", range = {3, 20}, increment = 1, suffix = "",
-	currentValue = smoothness, callback = function(v) smoothness = v end,
-})
-mainTab:CreateToggle({
-	name = "Deadzone Enabled", currentValue = deadzoneEnabled,
-	callback = function(s) deadzoneEnabled = s end,
-})
-mainTab:CreateSlider({
-	name = "Deadzone", range = {0, 15}, increment = 0.5, suffix = "px",
-	currentValue = deadzonePixels, callback = function(v) deadzonePixels = v end,
-})
-mainTab:CreateToggle({
-	name = "Firing Recoil Dampen", currentValue = recoilDampenEnabled,
-	callback = function(s) recoilDampenEnabled = s end,
-})
-mainTab:CreateSlider({
-	name = "Recoil Dampen", range = {0.1, 1.0}, increment = 0.05, suffix = "x",
-	currentValue = recoilDampenFactor, callback = function(v) recoilDampenFactor = v end,
-})
-mainTab:CreateToggle({
-	name = "Wallcheck", currentValue = wallcheckEnabled,
-	callback = function(s) wallcheckEnabled = s end,
-})
+local TAB_ICON = 93364949241311
 
-local betaTab = hookTab(window:CreateTab({ name = "Beta", icon = 93364949241311 }))
-betaTab:CreateToggle({
-	name = "Velocity Prediction", currentValue = predictionEnabled,
-	callback = function(s) predictionEnabled = s end,
-})
-betaTab:CreateSlider({
-	name = "Prediction Scale", range = {0.05, 1.0}, increment = 0.05, suffix = "x",
-	currentValue = predictionScale, callback = function(v) predictionScale = v end,
-})
-betaTab:CreateSlider({
-	name = "Max Prediction Offset", range = {1, 50}, increment = 1, suffix = "studs",
-	currentValue = predictionMaxOffset, callback = function(v) predictionMaxOffset = v end,
-})
-betaTab:CreateSlider({
-	name = "Prediction Min Speed", range = {0.025, 3}, increment = 0.005, suffix = "",
-	currentValue = predictionMinSpeed, callback = function(v) predictionMinSpeed = v end,
-})
+local function addSection(tab, name)
+	pcall(function() tab:CreateSection({ name = name }) end)
+end
 
-mainTab:CreateSlider({
-	name = "Max Aim Distance", range = {100, 3000}, increment = 50, suffix = "studs",
-	currentValue = maxAimDistance, callback = function(v) maxAimDistance = v end,
-})
-mainTab:CreateToggle({
-	name = "Aim Torso When Far", currentValue = farAimEnabled,
-	callback = function(s) farAimEnabled = s end,
-})
-mainTab:CreateSlider({
-	name = "Far Distance", range = {100, 1500}, increment = 25, suffix = "studs",
-	currentValue = farAimDistance, callback = function(v) farAimDistance = v end,
-})
-betaTab:CreateSlider({
-	name = "Bullet Speed (0 = old prediction)", range = {0, 5000}, increment = 50, suffix = "studs/s",
-	currentValue = bulletSpeed, callback = function(v) bulletSpeed = v end,
-})
-betaTab:CreateSlider({
-	name = "Bullet Drop", range = {0, 300}, increment = 1, suffix = "studs/s^2",
-	currentValue = bulletDrop, callback = function(v) bulletDrop = v end,
-})
+local function addToggle(tab, key, name, desc, set)
+	local ok, handle = pcall(function()
+		return tab:CreateToggle({ name = name, description = desc, currentValue = uiValue[key](), callback = set })
+	end)
+	if ok then ui[key] = handle else warn("[Aimbot] could not create '" .. name .. "': " .. tostring(handle)) end
+end
 
--- Optional tabs: wrapped so a UI-library quirk can never stop the aim/ESP loop from running
-pcall(function()
-	local visualsTab = hookTab(window:CreateTab({ name = "Visuals", icon = 93364949241311 }))
-	visualsTab:CreateToggle({ name = "Show FOV Circle", currentValue = showFovCircle, callback = function(s) showFovCircle = s end })
-	visualsTab:CreateToggle({ name = "Show Deadzone Circle", currentValue = showDeadzoneCircle, callback = function(s) showDeadzoneCircle = s end })
-	visualsTab:CreateToggle({ name = "Show Target Snap Line", currentValue = showTargetLine, callback = function(s) showTargetLine = s end })
-end)
+local function addSlider(tab, key, name, desc, range, increment, suffix, set)
+	local ok, handle = pcall(function()
+		return tab:CreateSlider({
+			name = name, description = desc, range = range, increment = increment, suffix = suffix,
+			currentValue = uiValue[key](), callback = set,
+		})
+	end)
+	if ok then ui[key] = handle else warn("[Aimbot] could not create '" .. name .. "': " .. tostring(handle)) end
+end
 
-pcall(function()
-	local espTab = hookTab(window:CreateTab({ name = "ESP", icon = 93364949241311 }))
-	espTab:CreateSlider({
-		name = "Max ESP Distance", range = {100, 10000}, increment = 50, suffix = "studs",
-		currentValue = espMaxDistance, callback = function(v) espMaxDistance = v end,
+local function addColor(tab, key, name, set)
+	if type(tab.CreateColorPicker) ~= "function" then return end
+	local ok, handle = pcall(function()
+		return tab:CreateColorPicker({ name = name, color = uiValue[key](), callback = set })
+	end)
+	if ok then ui[key] = handle else warn("[Aimbot] could not create '" .. name .. "': " .. tostring(handle)) end
+end
+
+local aimTab = window:CreateTab({ name = "Aim", icon = TAB_ICON })
+
+addSection(aimTab, "Targeting")
+addSlider(aimTab, "fovRadius", "FOV Radius", "A target must be inside this circle to lock", {20, 400}, 1, "px",
+	function(v) fovRadius = v end)
+addSlider(aimTab, "maxAimDistance", "Max Aim Distance", nil, {100, 3000}, 50, "studs",
+	function(v) maxAimDistance = v end)
+addToggle(aimTab, "wallcheckEnabled", "Wallcheck", "Only lock targets you have line of sight to",
+	function(s) wallcheckEnabled = s end)
+addToggle(aimTab, "farAimEnabled", "Aim Torso When Far", "Switches from head to torso at long range (bigger target)",
+	function(s) farAimEnabled = s end)
+addSlider(aimTab, "farAimDistance", "Far Distance", "Distance where torso aim starts", {100, 1500}, 25, "studs",
+	function(v) farAimDistance = v end)
+
+addSection(aimTab, "Smoothing")
+addSlider(aimTab, "smoothness", "Smoothness", "Higher = slower, softer pull. Keep at 3 or above", {3, 20}, 1, "",
+	function(v) smoothness = v end)
+addToggle(aimTab, "deadzoneEnabled", "Deadzone", "Stop nudging once the target is this close to the crosshair",
+	function(s) deadzoneEnabled = s end)
+addSlider(aimTab, "deadzonePixels", "Deadzone Size", nil, {0, 15}, 0.5, "px",
+	function(v) deadzonePixels = v end)
+
+addSection(aimTab, "Recoil")
+addToggle(aimTab, "recoilDampenEnabled", "Firing Recoil Dampen", "Soften vertical correction while aiming and firing",
+	function(s) recoilDampenEnabled = s end)
+addSlider(aimTab, "recoilDampenFactor", "Recoil Dampen", "1 = off, lower = softer", {0.1, 1.0}, 0.05, "x",
+	function(v) recoilDampenFactor = v end)
+
+addSection(aimTab, "Prediction")
+addToggle(aimTab, "predictionEnabled", "Velocity Prediction", "Lead moving targets",
+	function(s) predictionEnabled = s end)
+addSlider(aimTab, "bulletSpeed", "Bullet Speed", "Lead and drop scale with distance. 0 = old fixed-scale lead, no drop",
+	{0, 5000}, 50, "studs/s", function(v) bulletSpeed = v end)
+addSlider(aimTab, "bulletDrop", "Bullet Drop", "Gravity on the bullet. 0 = no drop compensation",
+	{0, 300}, 1, "studs/s^2", function(v) bulletDrop = v end)
+addSlider(aimTab, "predictionScale", "Lead Scale", "Only used when Bullet Speed is 0", {0.05, 1.0}, 0.05, "x",
+	function(v) predictionScale = v end)
+addSlider(aimTab, "predictionMaxOffset", "Max Lead", "Lead cap (grows gently with distance)", {1, 50}, 1, "studs",
+	function(v) predictionMaxOffset = v end)
+addSlider(aimTab, "predictionMinSpeed", "Min Target Speed", "Slower targets get no lead", {0.025, 3}, 0.005, "",
+	function(v) predictionMinSpeed = v end)
+
+local triggerTab = window:CreateTab({ name = "Trigger", icon = TAB_ICON })
+
+addSection(triggerTab, "Triggerbot")
+addToggle(triggerTab, "triggerEnabled", "Triggerbot", "Fires when a valid target is under your cursor",
+	function(s) triggerEnabled = s if not s then releaseTrigger() end end)
+addToggle(triggerTab, "triggerRequireAim", "Only While Aim Key Held", "Needs the aim key (right mouse) held",
+	function(s) triggerRequireAim = s end)
+addToggle(triggerTab, "triggerHoldMode", "Hold To Fire", "On: holds the button while on target. Off: short taps",
+	function(s) triggerHoldMode = s if not s then releaseTrigger() end end)
+addToggle(triggerTab, "triggerBlockOverMenu", "Don't Fire Over Menu", "Never fires while the cursor is over this menu",
+	function(s) triggerBlockOverMenu = s end)
+
+addSection(triggerTab, "Targets")
+addToggle(triggerTab, "triggerPlayers", "Players", nil, function(s) triggerPlayers = s end)
+addToggle(triggerTab, "triggerAI", "AI", nil, function(s) triggerAI = s end)
+
+addSection(triggerTab, "Timing")
+addSlider(triggerTab, "triggerDelayMs", "Delay", "How long a target must stay under the cursor first", {0, 300}, 5, "ms",
+	function(v) triggerDelayMs = v end)
+addSlider(triggerTab, "triggerCooldownMs", "Cooldown", "Minimum time between shots", {30, 500}, 10, "ms",
+	function(v) triggerCooldownMs = v end)
+addSlider(triggerTab, "triggerPulseMs", "Tap Length", "Only used when Hold To Fire is off", {20, 150}, 5, "ms",
+	function(v) triggerPulseMs = v end)
+
+addSection(triggerTab, "Range & Detection")
+addSlider(triggerTab, "triggerMaxDistance", "Max Distance", nil, {100, 3000}, 50, "studs",
+	function(v) triggerMaxDistance = v end)
+addSlider(triggerTab, "triggerTolerancePx", "Crosshair Tolerance", "Also fires when a target is this close to the cursor",
+	{0, 30}, 1, "px", function(v) triggerTolerancePx = v end)
+addSlider(triggerTab, "triggerSeeThrough", "See-Through Transparency",
+	"Parts at least this transparent don't block the view. Glass/ForceField parts are always " ..
+	"treated as see-through regardless of this value. A wall whose real collision is an invisible " ..
+	"part the raycast can't detect at all can't be fixed from here.",
+	{0.1, 1}, 0.05, "", function(v) triggerSeeThrough = v end)
+
+addSection(triggerTab, "Debug")
+addToggle(triggerTab, "triggerDebug", "Debug Output", "Prints why it did or didn't fire to the console (F9)",
+	function(s) triggerDebug = s end)
+
+local visualsTab = window:CreateTab({ name = "Visuals", icon = TAB_ICON })
+
+addSection(visualsTab, "Aim Indicators")
+addToggle(visualsTab, "showFovCircle", "FOV Circle", nil, function(s) showFovCircle = s end)
+addToggle(visualsTab, "showDeadzoneCircle", "Deadzone Circle", nil, function(s) showDeadzoneCircle = s end)
+addToggle(visualsTab, "showTargetLine", "Target Line", "Line from the screen center to the locked target",
+	function(s) showTargetLine = s end)
+
+addSection(visualsTab, "ESP")
+addSlider(visualsTab, "espMaxDistance", "ESP Distance", nil, {100, 10000}, 50, "studs",
+	function(v) espMaxDistance = v end)
+
+addSection(visualsTab, "Performance")
+addToggle(visualsTab, "cullEnabled", "Cull Off-Screen Targets", "Skips box/skeleton work for anything outside your view cone",
+	function(s) cullEnabled = s end)
+addSlider(visualsTab, "cullFovPadding", "Cull FOV Padding", "Extra degrees of slack around the camera FOV before something gets culled",
+	{0, 60}, 1, "deg", function(v) cullFovPadding = v end)
+
+addSection(visualsTab, "ESP: Who's Shown")
+addToggle(visualsTab, "espShowPlayers", "Players", nil, function(s) espShowPlayers = s end)
+addToggle(visualsTab, "espShowAI", "AI", nil, function(s) espShowAI = s end)
+addToggle(visualsTab, "espShowVehicles", "Vehicles", nil, function(s) espShowVehicles = s end)
+
+addSection(visualsTab, "ESP: Style")
+addToggle(visualsTab, "espShowSkeleton", "Skeleton", "Default. Applies to Players/AI only",
+	function(s) espShowSkeleton = s end)
+addToggle(visualsTab, "espShowBoxes", "Boxes", "Vehicles always show a box regardless of this",
+	function(s) espShowBoxes = s end)
+addToggle(visualsTab, "espShowHealthBar", "Health Bar", nil, function(s) espShowHealthBar = s end)
+addToggle(visualsTab, "espShowNameTag", "Name Tag", nil, function(s) espShowNameTag = s end)
+
+addSection(visualsTab, "ESP Colors")
+addColor(visualsTab, "playerEspColor", "Players", function(c) playerEspColor = c refreshAllEspColors() end)
+addColor(visualsTab, "aiEspColor", "AI", function(c) aiEspColor = c refreshAllEspColors() end)
+addColor(visualsTab, "vehicleEspColor", "Vehicles", function(c) vehicleEspColor = c refreshAllEspColors() end)
+
+local settingsTab = window:CreateTab({ name = "Settings", icon = TAB_ICON })
+
+addSection(settingsTab, "Menu")
+local keybindOk, keybindErr = pcall(function()
+	settingsTab:CreateKeybind({
+		name = "Menu Key",
+		description = "Hides / shows this menu",
+		value = menuKey,
+		callback = function() end,
+		onChanged = function(key)
+			local resolved = key
+			if type(key) == "string" then pcall(function() resolved = Enum.KeyCode[key] end) end
+			if typeof(resolved) == "EnumItem" and resolved.EnumType == Enum.KeyCode then
+				menuKey = resolved
+				menuKeyChangedAt = os.clock()
+			end
+		end,
 	})
-	if type(espTab.CreateColorPicker) == "function" then
-		espTab:CreateColorPicker({ name = "Player ESP Color", color = playerEspColor, callback = function(c) playerEspColor = c refreshAllEspColors() end })
-		espTab:CreateColorPicker({ name = "AI ESP Color", color = aiEspColor, callback = function(c) aiEspColor = c refreshAllEspColors() end })
-		espTab:CreateColorPicker({ name = "Vehicle ESP Color", color = vehicleEspColor, callback = function(c) vehicleEspColor = c refreshAllEspColors() end })
-	end
 end)
+if not keybindOk then
+	warn("[Aimbot] could not create the Menu Key keybind (" .. tostring(keybindErr) .. "); menu key stays Right Shift")
+end
 
+addSection(settingsTab, "Configs")
 pcall(function()
-	local configTab = window:CreateTab({ name = "Config", icon = 93364949241311 })
-	if type(configTab.CreateInput) == "function" then
-		configTab:CreateInput({
+	if type(settingsTab.CreateInput) == "function" then
+		settingsTab:CreateInput({
 			name = "Config Name", placeholderText = "default", removeTextAfterFocusLost = false,
 			callback = function(text) activeConfigName = sanitizeConfigName(text) end,
 		})
 	end
-	configTab:CreateButton({ name = "Save Config", callback = function() local _, m = saveConfig(activeConfigName) notifyStatus("Config", m) end })
-	configTab:CreateButton({ name = "Load Config", callback = function() local _, m = loadConfig(activeConfigName) notifyStatus("Config", m) end })
-	configTab:CreateButton({ name = "Delete Config", callback = function() local _, m = deleteConfig(activeConfigName) notifyStatus("Config", m) end })
-	configTab:CreateButton({
-		name = "Set Config Name As Autoload",
-		callback = function()
-			if not configExists(activeConfigName) then
-				notifyStatus("Autoload", "Config '" .. activeConfigName .. "' doesn't exist. Save it first.")
-				return
-			end
-			autoloadEnabled, autoloadName = true, activeConfigName
-			if saveAutoloadSettings() then
-				notifyStatus("Autoload", "'" .. autoloadName .. "' will load on startup.")
-			else
-				notifyStatus("Autoload", "Set for this session only (no file access).")
-			end
-		end,
-	})
-	configTab:CreateButton({
-		name = "Clear Autoload",
-		callback = function()
-			autoloadEnabled = false
-			saveAutoloadSettings()
-			notifyStatus("Autoload", "Autoload disabled.")
-		end,
-	})
-	configTab:CreateButton({
-		name = "List Saved Configs",
-		callback = function()
-			local names = listSavedConfigs()
-			notifyStatus("Saved Configs", #names > 0 and table.concat(names, ", ") or "No saved configs found.")
-		end,
-	})
+end)
+local function addButton(tab, name, desc, fn)
+	local ok, err = pcall(function()
+		tab:CreateButton({ name = name, description = desc, callback = fn })
+	end)
+	if not ok then warn("[Aimbot] could not create '" .. name .. "': " .. tostring(err)) end
+end
+addButton(settingsTab, "Save Config", nil, function() local _, m = saveConfig(activeConfigName) notifyStatus("Config", m) end)
+addButton(settingsTab, "Load Config", nil, function() local _, m = loadConfig(activeConfigName) notifyStatus("Config", m) end)
+addButton(settingsTab, "Delete Config", nil, function() local _, m = deleteConfig(activeConfigName) notifyStatus("Config", m) end)
+addButton(settingsTab, "List Saved Configs", nil, function()
+	local names = listSavedConfigs()
+	notifyStatus("Saved Configs", #names > 0 and table.concat(names, ", ") or "No saved configs found.")
+end)
+addButton(settingsTab, "Set Config As Autoload", "Loads the named config every time the script starts", function()
+	if not configExists(activeConfigName) then
+		notifyStatus("Autoload", "Config '" .. activeConfigName .. "' doesn't exist. Save it first.")
+		return
+	end
+	autoloadEnabled, autoloadName = true, activeConfigName
+	if saveAutoloadSettings() then
+		notifyStatus("Autoload", "'" .. autoloadName .. "' will load on startup.")
+	else
+		notifyStatus("Autoload", "Set for this session only (no file access).")
+	end
+end)
+addButton(settingsTab, "Clear Autoload", nil, function()
+	autoloadEnabled = false
+	saveAutoloadSettings()
+	notifyStatus("Autoload", "Autoload disabled.")
 end)
 
-pcall(function()
-	local settingsTab = window:CreateTab({ name = "Settings", icon = 93364949241311 })
-	settingsTab:CreateButton({ name = "Uninject Script", callback = uninjectScript })
-end)
+addSection(settingsTab, "Script")
+addButton(settingsTab, "Unload Script", "Removes the menu, ESP and drawings and gives the cursor back", uninjectScript)
 
-pcall(function()
-	local triggerTab = hookTab(window:CreateTab({ name = "Trigger", icon = 93364949241311 }))
-	triggerTab:CreateToggle({
-		name = "Triggerbot", currentValue = triggerEnabled,
-		callback = function(s) triggerEnabled = s end,
-	})
-	triggerTab:CreateToggle({
-		name = "Only While Aim Key Held", currentValue = triggerRequireAim,
-		callback = function(s) triggerRequireAim = s end,
-	})
-	triggerTab:CreateSlider({
-		name = "Trigger Delay", range = {0, 300}, increment = 5, suffix = "ms",
-		currentValue = triggerDelayMs, callback = function(v) triggerDelayMs = v end,
-	})
-	triggerTab:CreateSlider({
-		name = "Trigger Cooldown", range = {30, 500}, increment = 10, suffix = "ms",
-		currentValue = triggerCooldownMs, callback = function(v) triggerCooldownMs = v end,
-	})
-	triggerTab:CreateSlider({
-		name = "Trigger Max Distance", range = {100, 3000}, increment = 50, suffix = "studs",
-		currentValue = triggerMaxDistance, callback = function(v) triggerMaxDistance = v end,
-	})
-	triggerTab:CreateSlider({
-		name = "Trigger Tolerance", range = {0, 30}, increment = 1, suffix = "px",
-		currentValue = triggerTolerancePx, callback = function(v) triggerTolerancePx = v end,
-	})
-	triggerTab:CreateSlider({
-		name = "See-Through Transparency", range = {0.1, 1}, increment = 0.05, suffix = "",
-		currentValue = triggerSeeThrough, callback = function(v) triggerSeeThrough = v end,
-	})
-	triggerTab:CreateToggle({
-		name = "Trigger On Players", currentValue = triggerPlayers,
-		callback = function(s) triggerPlayers = s end,
-	})
-	triggerTab:CreateToggle({
-		name = "Trigger On AI", currentValue = triggerAI,
-		callback = function(s) triggerAI = s end,
-	})
-	triggerTab:CreateToggle({
-		name = "Trigger Debug (console)", currentValue = triggerDebug,
-		callback = function(s) triggerDebug = s end,
-	})
-end)
-
--- Autoload: runs after the UI exists so loaded values also move the sliders/toggles
 task.delay(0.5, function()
 	if not isScriptUnloaded then runAutoload() end
 end)
 
--- Right Shift hides / shows the menu
-local menuToggleKey = Enum.KeyCode.RightShift
 local menuVisible = true
 local function toggleMenu()
 	menuVisible = not menuVisible
@@ -1090,26 +1154,22 @@ local function toggleMenu()
 		end)
 	end
 	if not menuVisible then
-		-- hand the cursor back to the game while the menu is hidden
 		restoreMouse()
 		task.delay(0.15, restoreMouse)
 	end
 end
 trackConnection(UserInputService.InputBegan:Connect(function(input)
 	if isScriptUnloaded then return end
-	if input.KeyCode == menuToggleKey then toggleMenu() end
+	if input.KeyCode ~= menuKey or menuKey == Enum.KeyCode.RightShift then return end
+	if UserInputService:GetFocusedTextBox() then return end
+	if os.clock() - menuKeyChangedAt < 0.3 then return end 
+	toggleMenu()
 end))
 
 if type(mousemoverel) ~= "function" then
-	-- not fatal: some executors expose it as a callable object, so we still try to call it below
 	warn("[Aimbot] type(mousemoverel) is '" .. type(mousemoverel) .. "' - will still attempt to call it")
 end
 
-----------------------------------------------------------------
--- Triggerbot
-----------------------------------------------------------------
--- Casts a ray and skips the local character plus any see-through part (glass, fences, invisible
--- hitboxes...). Returns the first solid instance hit, or nil if nothing solid was hit.
 local function findTrackedTarget(inst)
 	while inst and inst ~= Workspace do
 		if trackedTargets[inst] then return inst end
@@ -1129,12 +1189,11 @@ local function castThroughTransparent(origin, direction)
 		local hit = Workspace:Raycast(origin, direction, params)
 		if not hit then return nil end
 		local inst = hit.Instance
-		-- an enemy's own parts always count as a hit, even if they're invisible hitboxes
 		local owner = findTrackedTarget(inst)
 		if owner and trackedTargets[owner].category == "Live" then
 			return inst
 		end
-		if inst:IsA("BasePart") and inst.Transparency >= triggerSeeThrough then
+		if isPassablePart(inst) then
 			table.insert(filter, inst)
 		else
 			return inst
@@ -1159,86 +1218,158 @@ local function triggerLog(msg)
 	print("[Aimbot][trigger] " .. msg)
 end
 
-local function fireShot()
-	if type(mouse1click) == "function" then
-		mouse1click()
-	elseif type(mouse1press) == "function" and type(mouse1release) == "function" then
-		mouse1press()
-		task.delay(0.02, mouse1release)
-	else
-		error("no mouse1click / mouse1press available in this executor")
+local GuiService = game:GetService("GuiService")
+local CoreGui = game:GetService("CoreGui")
+local rayfieldDisplayOrders = { [99999] = true, [100000] = true, [100001] = true }
+
+local function isSolidGui(obj)
+	if obj.BackgroundTransparency < 0.98 then return true end
+	if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+		if obj.ImageTransparency < 0.98 then return true end
 	end
+	if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+		if obj.Text ~= "" and obj.TextTransparency < 0.98 then return true end
+	end
+	return false
+end
+
+local function isOverMenu(pos)
+	local inset = Vector2.new(0, 0)
+	pcall(function() inset = GuiService:GetGuiInset() end)
+	local probes = { pos, pos - inset }
+	local containers = { CoreGui }
+	if type(gethui) == "function" then
+		local okH, hui = pcall(gethui)
+		if okH and hui and hui ~= CoreGui then table.insert(containers, hui) end
+	end
+	for _, container in ipairs(containers) do
+		for _, pt in ipairs(probes) do
+			local ok, objs = pcall(function() return container:GetGuiObjectsAtPosition(pt.X, pt.Y) end)
+			if ok and objs then
+				for _, obj in ipairs(objs) do
+					local sg = obj:FindFirstAncestorWhichIsA("ScreenGui")
+					if sg and sg.Enabled and rayfieldDisplayOrders[sg.DisplayOrder] and isSolidGui(obj) then
+						return true, obj.Name
+					end
+				end
+			end
+		end
+	end
+	return false
 end
 
 local function updateTriggerbot()
-	-- menu open or typing = the cursor is free, so never click
-	if menuVisible or UserInputService:GetFocusedTextBox() then
-		triggerLog("blocked: menu is open (press Right Shift to hide it) or a textbox is focused")
+	if UserInputService:GetFocusedTextBox() then
+		triggerLog("blocked: a textbox is focused")
+		releaseTrigger()
 		triggerFirstSeen = nil
 		return
 	end
 	if triggerRequireAim and not isAiming then
+		releaseTrigger()
 		triggerFirstSeen = nil
 		return
 	end
 
-    local origin = camera.CFrame.Position
-    -- Must be a 2D Vector2 so both ViewportPointToRay and the pixel distance check work
-    local center = camera.ViewportSize / 2
-    local found = nil
-    
-    -- 1) Direct center raycast (seeing through transparent parts)
-    local ray = camera:ViewportPointToRay(center.X, center.Y)
-    local hitInst = castThroughTransparent(ray.Origin, ray.Direction * triggerMaxDistance)
-    if hitInst then
-        local t = findTrackedTarget(hitInst)
-        if t and triggerTargetAllowed(t) then 
-            found = t 
-        end
-    end
-    
-    -- 2) Fallback pixel tolerance check around the screen center
-    if not found and triggerTolerancePx > 0 then
-        for target in pairs(trackedTargets) do
-            if triggerTargetAllowed(target) then
-                local part = getAimPart(target)
-                if part then
-                    local delta = part.Position - origin
-                    if delta.Magnitude <= triggerMaxDistance then
-                        local sp = camera:WorldToViewportPoint(part.Position)
-                        -- Check sp.Z > 0 (in front of camera) and pixel distance from 2D center
-                        if sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= triggerTolerancePx then
-                            -- Extend direction slightly past part center to ensure a clean hit
-                            local h = castThroughTransparent(origin, delta + delta.Unit)
-                            if h and findTrackedTarget(h) == target then
-                                found = target
-                                break
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    
-    if not found then
-        triggerLog("no valid target under the cursor")
-        triggerFirstSeen = nil
-        return
-    end
-    
-    local now = os.clock()
-    triggerFirstSeen = triggerFirstSeen or now
-    if (now - triggerFirstSeen) * 1000 >= triggerDelayMs and (now - triggerLastShot) * 1000 >= triggerCooldownMs then
-        triggerLastShot = now
-        triggerLog("firing at " .. tostring(found.Name))
-        fireShot()
-    end
-end    
+	local center = UserInputService:GetMouseLocation()
 
-----------------------------------------------------------------
--- Main loop
-----------------------------------------------------------------
+	if triggerBlockOverMenu then
+		local over, what = isOverMenu(center)
+		if over then
+			triggerLog("blocked: cursor is over the menu (" .. tostring(what) .. ")")
+			releaseTrigger()
+			triggerFirstSeen = nil
+			return
+		end
+	end
+
+	local origin = camera.CFrame.Position
+	local found = nil
+
+	local ray = camera:ViewportPointToRay(center.X, center.Y)
+	local hitInst = castThroughTransparent(ray.Origin, ray.Direction * triggerMaxDistance)
+	if hitInst then
+		local t = findTrackedTarget(hitInst)
+		if t and triggerTargetAllowed(t) then found = t end
+	end
+
+	if not found and triggerTolerancePx > 0 then
+		for target in pairs(trackedTargets) do
+			if triggerTargetAllowed(target) then
+				local part = getAimPart(target)
+				if part then
+					local delta = part.Position - origin
+					if delta.Magnitude <= triggerMaxDistance then
+						local sp = camera:WorldToViewportPoint(part.Position)
+						if sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= triggerTolerancePx then
+							local h = castThroughTransparent(origin, delta + delta.Unit)
+							if h and findTrackedTarget(h) == target then
+								found = target
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if not found then
+		triggerLog("no valid target under the cursor")
+		releaseTrigger()
+		triggerFirstSeen = nil
+		return
+	end
+
+	local now = os.clock()
+	triggerFirstSeen = triggerFirstSeen or now
+	if (now - triggerFirstSeen) * 1000 < triggerDelayMs then return end
+
+	local canHold = type(mouse1press) == "function" and type(mouse1release) == "function"
+	if not canHold and type(mouse1click) ~= "function" then
+		error("no mouse1press / mouse1click available in this executor")
+	end
+
+	if triggerHoldMode and canHold then
+		if triggerHeld and triggerHeldTarget ~= found and not triggerPendingRepress then
+			-- target changed while the button was down: release and force a short gap before the
+			-- re-press. Without this, a continuous hold across two targets never generates a new
+			-- mousedown, so semi-auto / tap-fire weapons silently stop firing on a target switch.
+			triggerLog("target switched (" .. tostring(triggerHeldTarget and triggerHeldTarget.Name) ..
+				" -> " .. tostring(found.Name) .. "), releasing to refire")
+			releaseTrigger()
+			local gapTarget = found
+			triggerPendingRepress = true
+			task.delay(triggerSwitchGapMs / 1000, function()
+				triggerPendingRepress = nil
+			end)
+			triggerLastShot = now - (triggerCooldownMs / 1000) -- let the press below fire immediately after the gap
+		end
+		if not triggerHeld and not triggerPendingRepress and (now - triggerLastShot) * 1000 >= triggerCooldownMs then
+			triggerLastShot = now
+			triggerLog("holding fire on " .. tostring(found.Name))
+			mouse1press()
+			triggerHeld = true
+			triggerHeldTarget = found
+		end
+	else
+		local gap = math.max(triggerCooldownMs, triggerPulseMs + 10)
+		if (now - triggerLastShot) * 1000 >= gap then
+			triggerLastShot = now
+			triggerLog("tapping at " .. tostring(found.Name))
+			if canHold then
+				mouse1press()
+				triggerHeld = true
+				triggerHeldTarget = found
+				task.delay(triggerPulseMs / 1000, releaseTrigger)
+			else
+				mouse1click()
+			end
+		end
+	end
+end
+
+
 trackConnection(RunService.RenderStepped:Connect(function(dt)
 	if isScriptUnloaded then return end
 	frameDt = dt
@@ -1263,7 +1394,6 @@ trackConnection(RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Aim section isolated in pcall: an error here is reported once and never kills ESP
 	local activeAimPart = nil
 	if isAiming then
 		local ok, err = pcall(function()
@@ -1295,6 +1425,7 @@ trackConnection(RunService.RenderStepped:Connect(function(dt)
 
 	if triggerEnabled then
 		local okT, errT = pcall(updateTriggerbot)
+		if not okT then releaseTrigger() end
 		if not okT and not triggerErrorReported then
 			triggerErrorReported = true
 			warn("[Aimbot] triggerbot error: " .. tostring(errT))
@@ -1302,6 +1433,7 @@ trackConnection(RunService.RenderStepped:Connect(function(dt)
 		end
 	else
 		triggerFirstSeen = nil
+		releaseTrigger()
 	end
 
 	if showTargetLine and activeAimPart and activeAimPart.Parent then
@@ -1329,27 +1461,69 @@ trackConnection(RunService.RenderStepped:Connect(function(dt)
 		end
 		if char and target == char then setDrawingsVisible(e, false) continue end
 
+		local categoryShown
+		if e.category == "Vehicles" then
+			categoryShown = espShowVehicles
+		elseif e.isPlayer then
+			categoryShown = espShowPlayers
+		else
+			categoryShown = espShowAI
+		end
+		if not categoryShown then setDrawingsVisible(e, false) continue end
+
 		local dist = (refPos - rootPart.Position).Magnitude
 		if dist > espMaxDistance then setDrawingsVisible(e, false) continue end
+
+		if cullEnabled and not isWithinRenderCone(rootPart.Position) then
+			setDrawingsVisible(e, false)
+			continue
+		end
 
 		local topLeft, boxSize = getScreenBoundingBox(rootPart.CFrame, e.halfSize)
 		if not topLeft then setDrawingsVisible(e, false) continue end
 
 		setDrawingsVisible(e, true)
-		e.boxOutline.Position = topLeft
-		e.boxOutline.Size = boxSize
-		e.box.Position = topLeft
-		e.box.Size = boxSize
 
-		if lockedTarget == target and isAiming then
-			e.box.Color = Color3.fromRGB(255, 255, 0)
-			e.box.Thickness = 2.5
-		else
-			e.box.Color = getCategoryColor(e.category, e.isPlayer)
-			e.box.Thickness = 1.5
+		-- skeleton applies to Live targets only; vehicles always use the box
+		local useSkeleton = espShowSkeleton and e.category == "Live" and e.skeletonBones and #e.skeletonBones > 0
+		local useBox = espShowBoxes or e.category == "Vehicles" or not useSkeleton
+
+		local isLockedOn = lockedTarget == target and isAiming
+		local col = isLockedOn and Color3.fromRGB(255, 255, 0) or getCategoryColor(e.category, e.isPlayer)
+
+		e.boxOutline.Visible = useBox
+		e.box.Visible = useBox
+		if useBox then
+			e.boxOutline.Position = topLeft
+			e.boxOutline.Size = boxSize
+			e.box.Position = topLeft
+			e.box.Size = boxSize
+			e.box.Color = col
+			e.box.Thickness = isLockedOn and (ESP_BOX_THICKNESS + 1) or ESP_BOX_THICKNESS
 		end
 
-		if e.hpRatio then
+		if useSkeleton then
+			for _, bone in ipairs(e.skeletonBones) do
+				local spA, onA = camera:WorldToViewportPoint(bone.a.Position)
+				local spB, onB = camera:WorldToViewportPoint(bone.b.Position)
+				if spA.Z > 0 and spB.Z > 0 and (onA or onB) then
+					bone.line.From = Vector2.new(spA.X, spA.Y)
+					bone.line.To = Vector2.new(spB.X, spB.Y)
+					bone.line.Color = col
+					bone.line.Thickness = isLockedOn and (ESP_SKELETON_THICKNESS + 0.6) or ESP_SKELETON_THICKNESS
+					bone.line.Visible = true
+				else
+					bone.line.Visible = false
+				end
+			end
+		elseif e.skeletonBones then
+			for _, bone in ipairs(e.skeletonBones) do bone.line.Visible = false end
+		end
+
+		local showHealth = espShowHealthBar and e.hpRatio ~= nil
+		e.healthBg.Visible = showHealth
+		e.healthFill.Visible = showHealth
+		if showHealth then
 			local barWidth = 3
 			local barX = topLeft.X - barWidth - 4
 			local fillHeight = boxSize.Y * e.hpRatio
@@ -1359,7 +1533,10 @@ trackConnection(RunService.RenderStepped:Connect(function(dt)
 			e.healthFill.Size = Vector2.new(barWidth, fillHeight)
 		end
 
-		e.infoText.Text = string.format("%s %s (%.0fm)", e.tagPrefix, e.targetName, dist)
-		e.infoText.Position = Vector2.new(topLeft.X + (boxSize.X / 2), topLeft.Y - 18)
+		e.infoText.Visible = espShowNameTag
+		if espShowNameTag then
+			e.infoText.Text = string.format("%s %s (%.0fm)", e.tagPrefix, e.targetName, dist)
+			e.infoText.Position = Vector2.new(topLeft.X + (boxSize.X / 2), topLeft.Y - 18)
+		end
 	end
 end))
